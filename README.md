@@ -20,19 +20,29 @@ copy .env.example .env
 
 ```env
 ASR_PROVIDER=local
-ASR_MODEL=small
+ASR_MODEL=base
 ASR_LANGUAGE=zh
 ASR_DEVICE=cpu
 ASR_COMPUTE_TYPE=int8
+ASR_BEAM_SIZE=1
 MIN_AUDIO_RMS=0.003
 HF_ENDPOINT=https://hf-mirror.com
 HF_HUB_DISABLE_XET=1
 LLM_BASE_URL=https://token.sensenova.cn/v1
 LLM_API_KEY=你的模型服务key
 LLM_MODEL=deepseek-v4-flash
+LLM_TIMEOUT_SECONDS=12
+LLM_MAX_RETRIES=0
+REFINE_FALLBACK_TO_RAW=1
 ```
 
 如果不配置 `LLM_API_KEY`，程序只做语音转文字，不做纠错格式化。
+
+默认启动时会预加载本地 ASR 模型，避免第一次按键后等待太久：
+
+```env
+PRELOAD_ASR=1
+```
 
 如果你的 Windows 系统代理指向了不可用端口，安装依赖时可以先执行：
 
@@ -114,3 +124,17 @@ E:\jhr\typeless-lite\dist\typeless-lite\typeless-lite.exe
 ```
 
 发给别人时，压缩整个 `dist\typeless-lite` 文件夹。对方需要把 `.env.example` 复制成 `.env`，填自己的 API Key。
+
+## 基准测试
+
+可以用同一段音频测试 ASR 速度、LLM 纠错耗时和识别误差：
+
+```powershell
+.\.venv\Scripts\python.exe scripts\benchmark_pipeline.py --models tiny,base,small --language zh --case "audio.wav|期望文本"
+```
+
+只测 ASR，不调用 LLM：
+
+```powershell
+.\.venv\Scripts\python.exe scripts\benchmark_pipeline.py --models base --language zh --skip-refine --case "audio.wav|期望文本"
+```

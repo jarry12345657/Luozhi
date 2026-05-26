@@ -55,13 +55,18 @@ class Config:
     asr_language: str
     asr_device: str
     asr_compute_type: str
+    asr_beam_size: int
     min_audio_rms: float
     llm_base_url: str
     llm_api_key: str
     llm_model: str
+    llm_timeout_seconds: float
+    llm_max_retries: int
+    refine_fallback_to_raw: bool
     paste_after_refine: bool
     copy_after_refine: bool
     show_overlay: bool
+    preload_asr: bool
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -71,17 +76,22 @@ class Config:
             hotkey_toggle=os.getenv("HOTKEY_TOGGLE", "f8"),
             hotkey_exit=os.getenv("HOTKEY_EXIT", "f9"),
             asr_provider=os.getenv("ASR_PROVIDER", "local").lower(),
-            asr_model=os.getenv("ASR_MODEL", "small"),
+            asr_model=os.getenv("ASR_MODEL", "base"),
             asr_language=os.getenv("ASR_LANGUAGE", "zh"),
             asr_device=os.getenv("ASR_DEVICE", "cpu"),
             asr_compute_type=os.getenv("ASR_COMPUTE_TYPE", "int8"),
+            asr_beam_size=int(os.getenv("ASR_BEAM_SIZE", "1")),
             min_audio_rms=float(os.getenv("MIN_AUDIO_RMS", "0.003")),
             llm_base_url=os.getenv("LLM_BASE_URL", ""),
             llm_api_key=os.getenv("LLM_API_KEY", ""),
             llm_model=os.getenv("LLM_MODEL", "gpt-4.1-mini"),
+            llm_timeout_seconds=float(os.getenv("LLM_TIMEOUT_SECONDS", "12")),
+            llm_max_retries=int(os.getenv("LLM_MAX_RETRIES", "0")),
+            refine_fallback_to_raw=env_flag("REFINE_FALLBACK_TO_RAW"),
             paste_after_refine=env_flag("PASTE_AFTER_REFINE"),
             copy_after_refine=env_flag("COPY_AFTER_REFINE"),
             show_overlay=env_flag("SHOW_OVERLAY"),
+            preload_asr=env_flag("PRELOAD_ASR"),
         )
 
 
@@ -345,7 +355,11 @@ def transcribe(path: Path, config: Config) -> str:
         return result.text.strip()
 
     model = get_local_whisper_model(config)
-    segments, _ = model.transcribe(str(path), language=config.asr_language)
+    segments, _ = model.transcribe(
+        str(path),
+        language=config.asr_language,
+        beam_size=config.asr_beam_size,
+    )
     return "".join(segment.text for segment in segments).strip()
 
 
@@ -398,22 +412,18 @@ def refine_text(raw_text: str, config: Config) -> str:
 
     client = make_openai_client(config)
     system_prompt = (
-        "你是一个极简语音输入纠错器，服务于口语化编程。"
-        "把用户的口述内容标准化成可直接粘贴的文本。"
-        "要求：只输出改写后的正文；不解释；不扩写需求；不添加用户没说的逻辑；"
-        "如果用户明确在口述代码，就输出代码本身，不要输出说明或注释；"
-        "听到定义函数、返回、打印、赋值、导入、循环、判断等编程动作时，转换成对应代码结构；"
-        "修正错别字、同音词、口音导致的误识别、标点和中英文空格；"
-        "保留代码符号、变量名、函数名、文件名、命令和英文技术词；"
-        "按语义自动分段，不要把长内容压成一整行或一整句；"
-        "自然语言每个独立观点、步骤或话题用空行分段；"
-        "代码按可执行结构换行和缩进；"
-        "听到“换行”时用真实换行，听到“空行”时用两个换行，听到“缩进”时用四个空格。"
+        "你是语音输入纠错器。只输出可直接粘贴的最终文本，不解释，不用 Markdown 代码块。"
+        "修正错字、同音词、口音误识别、标点和中英文空格。"
+        "自然语言按语义分段；代码按结构换行缩进。"
+        "口述代码时直接输出代码；定义函数/参数/返回/打印/循环/判断/导入要转成代码结构。"
+        "保留变量名、函数名、命令和技术词；疑似英文函数名要结合上下文修正。"
+        "换行=真实换行；空行=两个换行；缩进=四个空格。"
     )
     user_prompt = f"原始转写：\n{raw_text}"
     response = client.chat.completions.create(
         model=config.llm_model,
         temperature=0,
+        timeout=config.llm_timeout_seconds,
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_prompt},
@@ -426,7 +436,11 @@ def make_openai_client(config: Config) -> OpenAI:
     kwargs = {"api_key": config.llm_api_key}
     if config.llm_base_url:
         kwargs["base_url"] = config.llm_base_url
-    kwargs["http_client"] = DefaultHttpxClient(trust_env=False)
+    kwargs["http_client"] = DefaultHttpxClient(
+        trust_env=False,
+        timeout=config.llm_timeout_seconds,
+    )
+    kwargs["max_retries"] = config.llm_max_retries
     return OpenAI(**kwargs)
 
 
@@ -446,17 +460,39 @@ def emit_text(text: str, config: Config) -> None:
 
 def process_audio(path: Path, config: Config, status: NullStatus | StatusOverlay | None = None) -> None:
     status = status or NullStatus()
+    total_start = time.perf_counter()
     try:
         status.set_state("processing", "Transcribing audio")
+        asr_start = time.perf_counter()
         raw = transcribe(path, config)
+        asr_seconds = time.perf_counter() - asr_start
         print(f"Raw: {raw}")
         if not raw:
+            print(f"Timing: asr={asr_seconds:.2f}s total={time.perf_counter() - total_start:.2f}s")
             status.set_state("ready", "No speech detected")
             return
         status.set_state("processing", "Correcting and formatting")
-        refined = refine_text(raw, config)
+        refine_start = time.perf_counter()
+        try:
+            refined = refine_text(raw, config)
+        except Exception as exc:
+            if not config.refine_fallback_to_raw:
+                raise
+            print(f"Refine failed, falling back to raw ASR: {exc}")
+            refined = raw
+        refine_seconds = time.perf_counter() - refine_start
         status.set_state("processing", "Pasting result")
+        paste_start = time.perf_counter()
         emit_text(refined, config)
+        paste_seconds = time.perf_counter() - paste_start
+        total_seconds = time.perf_counter() - total_start
+        print(
+            "Timing: "
+            f"asr={asr_seconds:.2f}s "
+            f"refine={refine_seconds:.2f}s "
+            f"paste={paste_seconds:.2f}s "
+            f"total={total_seconds:.2f}s"
+        )
         status.set_state("done", "Pasted to cursor")
     except Exception as exc:
         status.set_state("error", str(exc)[:64])
@@ -480,6 +516,8 @@ def run_hotkey_loop(config: Config) -> None:
     work_queue: queue.Queue[Path] = queue.Queue()
     stopped = threading.Event()
     status.set_state("ready", hotkey_hint(config))
+    if config.preload_asr and config.asr_provider == "local":
+        threading.Thread(target=preload_asr_model, args=(config, status), daemon=True).start()
 
     def worker() -> None:
         while not stopped.is_set():
@@ -523,6 +561,18 @@ def run_hotkey_loop(config: Config) -> None:
         f"toggle: {config.hotkey_toggle or 'disabled'}; exit: {config.hotkey_exit}"
     )
     status.run_until(stopped)
+
+
+def preload_asr_model(config: Config, status: NullStatus | StatusOverlay) -> None:
+    try:
+        status.set_state("processing", f"Loading ASR {config.asr_model}")
+        start = time.perf_counter()
+        get_local_whisper_model(config)
+        print(f"Timing: preload_asr={time.perf_counter() - start:.2f}s")
+        status.set_state("ready", hotkey_hint(config))
+    except Exception as exc:
+        print(f"Failed to preload ASR: {exc}")
+        status.set_state("error", f"ASR preload failed: {str(exc)[:42]}")
 
 
 def app_base_dir() -> Path:
