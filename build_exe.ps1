@@ -49,6 +49,7 @@ $addData += ".env.example;."
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed" }
 
 Copy-Item .env.example dist\typeless-lite\.env.example -Force
+Copy-Item run_typeless_debug.bat dist\typeless-lite\run_typeless_debug.bat -Force
 
 Write-Host ""
 Write-Host "Built: $PSScriptRoot\dist\typeless-lite\typeless-lite.exe"

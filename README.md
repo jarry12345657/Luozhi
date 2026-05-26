@@ -125,6 +125,8 @@ E:\jhr\typeless-lite\dist\typeless-lite\typeless-lite.exe
 
 发给别人时，压缩整个 `dist\typeless-lite` 文件夹。对方需要把 `.env.example` 复制成 `.env`，填自己的 API Key。
 
+如果双击后闪退，先运行 `run_typeless_debug.bat`。它会保留窗口并打印 `typeless-lite.log`，方便定位缺 DLL、配置错误或启动异常。
+
 ## 基准测试
 
 可以用同一段音频测试 ASR 速度、LLM 纠错耗时和识别误差：

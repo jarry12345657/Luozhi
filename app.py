@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import logging
 import os
 import queue
 import sys
@@ -24,10 +25,39 @@ from openai import DefaultHttpxClient
 SAMPLE_RATE = 16000
 CHANNELS = 1
 _WHISPER_MODELS = {}
+_LOGGING_READY = False
 
 
 def env_flag(name: str, default: str = "1") -> bool:
     return os.getenv(name, default).strip().lower() in {"1", "true", "yes", "on"}
+
+
+def setup_logging() -> Path:
+    global _LOGGING_READY
+    log_path = app_base_dir() / "typeless-lite.log"
+    if not _LOGGING_READY:
+        logging.basicConfig(
+            filename=log_path,
+            level=logging.INFO,
+            format="%(asctime)s %(levelname)s %(message)s",
+            encoding="utf-8",
+        )
+        _LOGGING_READY = True
+    logging.info("typeless-lite starting from %s", app_base_dir())
+    return log_path
+
+
+def show_fatal_error(exc: BaseException, log_path: Path) -> None:
+    try:
+        import tkinter.messagebox as messagebox
+
+        messagebox.showerror(
+            "typeless-lite failed to start",
+            f"{type(exc).__name__}: {exc}\n\nLog file:\n{log_path}",
+        )
+    except Exception:
+        print(f"Fatal error: {type(exc).__name__}: {exc}")
+        print(f"Log file: {log_path}")
 
 
 def hotkey_hint(config: "Config") -> str:
@@ -587,8 +617,18 @@ def resource_path(relative_path: str) -> Path:
 
 
 def main() -> None:
+    log_path = setup_logging()
     load_dotenv(app_base_dir() / ".env")
     config = Config.from_env()
+    logging.info(
+        "config asr_provider=%s asr_model=%s asr_device=%s llm_model=%s overlay=%s preload_asr=%s",
+        config.asr_provider,
+        config.asr_model,
+        config.asr_device,
+        config.llm_model,
+        config.show_overlay,
+        config.preload_asr,
+    )
     parser = argparse.ArgumentParser(description="Minimal typeless-style voice input.")
     parser.add_argument("--once", type=float, help="Record once for N seconds, then exit.")
     args = parser.parse_args()
@@ -599,4 +639,12 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    log_path = app_base_dir() / "typeless-lite.log"
+    try:
+        main()
+    except Exception as exc:
+        if not _LOGGING_READY:
+            setup_logging()
+        logging.exception("fatal startup error")
+        show_fatal_error(exc, log_path)
+        raise
