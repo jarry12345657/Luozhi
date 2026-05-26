@@ -1,5 +1,5 @@
 param(
-    [string]$Model = "small",
+    [string]$Model = "base",
     [switch]$SkipModelDownload
 )
 
@@ -7,6 +7,8 @@ $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
 $env:PYTHONIOENCODING = "utf-8"
+$env:NO_PROXY = "*"
+$env:no_proxy = "*"
 $env:HF_ENDPOINT = if ($env:HF_ENDPOINT) { $env:HF_ENDPOINT } else { "https://hf-mirror.com" }
 $env:HF_HUB_DISABLE_XET = if ($env:HF_HUB_DISABLE_XET) { $env:HF_HUB_DISABLE_XET } else { "1" }
 
@@ -15,10 +17,13 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) {
 }
 
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if ($LASTEXITCODE -ne 0) { throw "pip install requirements.txt failed" }
 .\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+if ($LASTEXITCODE -ne 0) { throw "pip install requirements-build.txt failed" }
 
 if (-not $SkipModelDownload) {
     .\.venv\Scripts\python.exe .\scripts\download_asr_model.py --model $Model
+    if ($LASTEXITCODE -ne 0) { throw "ASR model download failed" }
 }
 
 $addData = @()
@@ -41,6 +46,7 @@ $addData += ".env.example;."
     --collect-all onnxruntime `
     @addData `
     app.py
+if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed" }
 
 Copy-Item .env.example dist\typeless-lite\.env.example -Force
 
