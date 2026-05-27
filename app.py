@@ -121,7 +121,7 @@ class Config:
             paste_after_refine=env_flag("PASTE_AFTER_REFINE"),
             copy_after_refine=env_flag("COPY_AFTER_REFINE"),
             show_overlay=env_flag("SHOW_OVERLAY"),
-            preload_asr=env_flag("PRELOAD_ASR"),
+            preload_asr=env_flag("PRELOAD_ASR", "0"),
         )
 
 
@@ -411,7 +411,8 @@ def get_local_whisper_model(config: Config):
         model_ref = resolve_local_asr_model(config.asr_model)
         print(
             "Loading local ASR model: "
-            f"{config.asr_model} ({config.asr_device}/{config.asr_compute_type})"
+            f"{config.asr_model} ({config.asr_device}/{config.asr_compute_type})",
+            flush=True,
         )
         _WHISPER_MODELS[key] = WhisperModel(
             model_ref,
@@ -631,8 +632,33 @@ def main() -> None:
     )
     parser = argparse.ArgumentParser(description="Minimal typeless-style voice input.")
     parser.add_argument("--once", type=float, help="Record once for N seconds, then exit.")
+    parser.add_argument("--self-test-asr", action="store_true", help="Load the local ASR model, then exit.")
+    parser.add_argument("--self-test-imports", action="store_true", help="Step through native ASR imports, then exit.")
+    parser.add_argument("--self-test-startup", action="store_true", help="Load config and basic UI dependencies, then exit.")
     args = parser.parse_args()
-    if args.once:
+    if args.self_test_startup:
+        if config.show_overlay:
+            import tkinter  # noqa: F401
+        print("startup self-test ok")
+    elif args.self_test_asr:
+        start = time.perf_counter()
+        get_local_whisper_model(config)
+        print(f"asr self-test ok: {time.perf_counter() - start:.2f}s")
+    elif args.self_test_imports:
+        print("import numpy...", flush=True)
+        import numpy  # noqa: F401
+
+        print("import ctranslate2...", flush=True)
+        import ctranslate2
+
+        print("ctranslate2 compute types...", flush=True)
+        print(ctranslate2.get_supported_compute_types("cpu"), flush=True)
+
+        print("import faster_whisper...", flush=True)
+        import faster_whisper  # noqa: F401
+
+        print("native imports self-test ok", flush=True)
+    elif args.once:
         record_once(args.once, config)
     else:
         run_hotkey_loop(config)

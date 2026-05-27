@@ -1,9 +1,13 @@
 .env
 .venv/
+.venv*/
 __pycache__/
 *.pyc
+*.log
 build/
 dist/
+dist-cxfreeze/
 models/
 artifacts/
 *.spec
+*.egg-info/

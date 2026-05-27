@@ -1,6 +1,8 @@
 param(
     [string]$Model = "base",
-    [switch]$SkipModelDownload
+    [switch]$SkipModelDownload,
+    [string]$PythonExe = "python",
+    [string]$VenvDir = ".venv"
 )
 
 $ErrorActionPreference = "Stop"
@@ -12,17 +14,20 @@ $env:no_proxy = "*"
 $env:HF_ENDPOINT = if ($env:HF_ENDPOINT) { $env:HF_ENDPOINT } else { "https://hf-mirror.com" }
 $env:HF_HUB_DISABLE_XET = if ($env:HF_HUB_DISABLE_XET) { $env:HF_HUB_DISABLE_XET } else { "1" }
 
-if (-not (Test-Path ".venv\Scripts\python.exe")) {
-    python -m venv .venv
+$venvPython = Join-Path $VenvDir "Scripts\python.exe"
+
+if (-not (Test-Path $venvPython)) {
+    & $PythonExe -m venv $VenvDir
+    if ($LASTEXITCODE -ne 0) { throw "venv creation failed" }
 }
 
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+& $venvPython -m pip install -r requirements.txt
 if ($LASTEXITCODE -ne 0) { throw "pip install requirements.txt failed" }
-.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+& $venvPython -m pip install -r requirements-build.txt
 if ($LASTEXITCODE -ne 0) { throw "pip install requirements-build.txt failed" }
 
 if (-not $SkipModelDownload) {
-    .\.venv\Scripts\python.exe .\scripts\download_asr_model.py --model $Model
+    & $venvPython .\scripts\download_asr_model.py --model $Model
     if ($LASTEXITCODE -ne 0) { throw "ASR model download failed" }
 }
 
@@ -34,16 +39,16 @@ if (Test-Path "models") {
 $addData += "--add-data"
 $addData += ".env.example;."
 
-.\.venv\Scripts\python.exe -m PyInstaller `
+& $venvPython -m PyInstaller `
     --noconfirm `
     --clean `
+    --noupx `
     --onedir `
     --name typeless-lite `
     --hidden-import faster_whisper `
     --hidden-import ctranslate2 `
     --hidden-import sounddevice `
     --collect-all ctranslate2 `
-    --collect-all onnxruntime `
     @addData `
     app.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed" }
