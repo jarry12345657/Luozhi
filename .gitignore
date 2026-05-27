@@ -9,5 +9,10 @@ dist/
 dist-cxfreeze/
 models/
 artifacts/
+recordings/
+history*.jsonl
+run_funasr_temp.ps1
+glossary.txt
+snippets.txt
 *.spec
 *.egg-info/
