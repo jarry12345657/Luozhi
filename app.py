@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import shutil
 import logging
 import os
 import queue
@@ -10,6 +11,7 @@ import threading
 import time
 import wave
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 import keyboard
@@ -97,6 +99,8 @@ class Config:
     copy_after_refine: bool
     show_overlay: bool
     preload_asr: bool
+    save_audio: bool
+    save_audio_dir: str
 
     @classmethod
     def from_env(cls) -> "Config":
@@ -122,6 +126,8 @@ class Config:
             copy_after_refine=env_flag("COPY_AFTER_REFINE"),
             show_overlay=env_flag("SHOW_OVERLAY"),
             preload_asr=env_flag("PRELOAD_ASR", "0"),
+            save_audio=env_flag("SAVE_AUDIO", "0"),
+            save_audio_dir=os.getenv("SAVE_AUDIO_DIR", "recordings"),
         )
 
 
@@ -394,13 +400,56 @@ def transcribe(path: Path, config: Config) -> str:
 
 
 def is_quiet_wav(path: Path, min_rms: float) -> bool:
+    return wav_rms(path) < min_rms
+
+
+def wav_rms(path: Path) -> float:
     with wave.open(str(path), "rb") as wf:
         data = wf.readframes(wf.getnframes())
     if not data:
-        return True
+        return 0.0
     samples = np.frombuffer(data, dtype=np.int16).astype(np.float32) / 32767.0
-    rms = float(np.sqrt(np.mean(samples * samples)))
-    return rms < min_rms
+    return float(np.sqrt(np.mean(samples * samples)))
+
+
+def save_audio_diagnostic(
+    source: Path,
+    config: Config,
+    rms: float,
+    raw: str = "",
+    refined: str = "",
+    timings: dict[str, float] | None = None,
+) -> Path | None:
+    if not config.save_audio:
+        return None
+    output_dir = Path(config.save_audio_dir)
+    if not output_dir.is_absolute():
+        output_dir = app_base_dir() / output_dir
+    output_dir.mkdir(parents=True, exist_ok=True)
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    audio_path = output_dir / f"{timestamp}_{source.stem}.wav"
+    shutil.copy2(source, audio_path)
+    lines = [
+        f"audio={audio_path.name}",
+        f"rms={rms:.6f}",
+        f"asr_provider={config.asr_provider}",
+        f"asr_model={config.asr_model}",
+        f"asr_language={config.asr_language}",
+        f"asr_device={config.asr_device}",
+        f"asr_compute_type={config.asr_compute_type}",
+        f"asr_beam_size={config.asr_beam_size}",
+        "",
+        "[raw_asr]",
+        raw,
+    ]
+    if refined:
+        lines.extend(["", "[refined]", refined])
+    if timings:
+        lines.extend(["", "[timing]"])
+        lines.extend(f"{key}={value:.3f}s" for key, value in timings.items())
+    audio_path.with_suffix(".txt").write_text("\n".join(lines), encoding="utf-8")
+    print(f"Saved audio diagnostic: {audio_path}")
+    return audio_path
 
 
 def get_local_whisper_model(config: Config):
@@ -492,14 +541,22 @@ def emit_text(text: str, config: Config) -> None:
 def process_audio(path: Path, config: Config, status: NullStatus | StatusOverlay | None = None) -> None:
     status = status or NullStatus()
     total_start = time.perf_counter()
+    rms = wav_rms(path)
+    raw = ""
+    refined = ""
+    timings: dict[str, float] = {}
     try:
         status.set_state("processing", "Transcribing audio")
         asr_start = time.perf_counter()
         raw = transcribe(path, config)
         asr_seconds = time.perf_counter() - asr_start
+        timings["asr"] = asr_seconds
+        print(f"Audio RMS: {rms:.6f}")
         print(f"Raw: {raw}")
         if not raw:
             print(f"Timing: asr={asr_seconds:.2f}s total={time.perf_counter() - total_start:.2f}s")
+            timings["total"] = time.perf_counter() - total_start
+            save_audio_diagnostic(path, config, rms, raw=raw, timings=timings)
             status.set_state("ready", "No speech detected")
             return
         status.set_state("processing", "Correcting and formatting")
@@ -512,11 +569,15 @@ def process_audio(path: Path, config: Config, status: NullStatus | StatusOverlay
             print(f"Refine failed, falling back to raw ASR: {exc}")
             refined = raw
         refine_seconds = time.perf_counter() - refine_start
+        timings["refine"] = refine_seconds
         status.set_state("processing", "Pasting result")
         paste_start = time.perf_counter()
         emit_text(refined, config)
         paste_seconds = time.perf_counter() - paste_start
         total_seconds = time.perf_counter() - total_start
+        timings["paste"] = paste_seconds
+        timings["total"] = total_seconds
+        save_audio_diagnostic(path, config, rms, raw=raw, refined=refined, timings=timings)
         print(
             "Timing: "
             f"asr={asr_seconds:.2f}s "
