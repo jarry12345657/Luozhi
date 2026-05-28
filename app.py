@@ -102,6 +102,11 @@ class Config:
     asr_initial_prompt: str
     asr_condition_on_previous_text: bool
     asr_vad_filter: bool
+    asr_base_url: str
+    asr_api_key: str
+    asr_timeout_seconds: float
+    asr_response_format: str
+    asr_extra_body: str
     min_audio_rms: float
     llm_base_url: str
     llm_api_key: str
@@ -143,6 +148,11 @@ class Config:
             asr_initial_prompt=os.getenv("ASR_INITIAL_PROMPT", "").strip(),
             asr_condition_on_previous_text=env_flag("ASR_CONDITION_ON_PREVIOUS_TEXT", "1"),
             asr_vad_filter=env_flag("ASR_VAD_FILTER", "0"),
+            asr_base_url=os.getenv("ASR_BASE_URL", "").strip(),
+            asr_api_key=os.getenv("ASR_API_KEY", "").strip(),
+            asr_timeout_seconds=float(os.getenv("ASR_TIMEOUT_SECONDS", os.getenv("LLM_TIMEOUT_SECONDS", "30"))),
+            asr_response_format=os.getenv("ASR_RESPONSE_FORMAT", "text").strip(),
+            asr_extra_body=os.getenv("ASR_EXTRA_BODY", "").strip(),
             min_audio_rms=float(os.getenv("MIN_AUDIO_RMS", "0.003")),
             llm_base_url=os.getenv("LLM_BASE_URL", ""),
             llm_api_key=os.getenv("LLM_API_KEY", ""),
@@ -426,14 +436,22 @@ def transcribe(path: Path, config: Config) -> str:
     if is_quiet_wav(path, config.min_audio_rms):
         return ""
     if config.asr_provider == "openai":
-        client = make_openai_client(config)
+        client = make_asr_client(config)
+        transcription_args = {
+            "model": config.asr_model,
+            "language": config.asr_language,
+            "timeout": config.asr_timeout_seconds,
+        }
+        if config.asr_initial_prompt:
+            transcription_args["prompt"] = config.asr_initial_prompt
+        if config.asr_response_format:
+            transcription_args["response_format"] = config.asr_response_format
+        extra_body = build_asr_extra_body(config)
+        if extra_body:
+            transcription_args["extra_body"] = extra_body
         with path.open("rb") as audio_file:
-            result = client.audio.transcriptions.create(
-                model=config.asr_model,
-                file=audio_file,
-                language=config.asr_language,
-            )
-        return result.text.strip()
+            result = client.audio.transcriptions.create(file=audio_file, **transcription_args)
+        return extract_transcription_text(result)
     if config.asr_provider == "funasr":
         return transcribe_funasr(path, config)
 
@@ -461,6 +479,29 @@ def transcribe_funasr(path: Path, config: Config) -> str:
     else:
         text = str(result or "")
     return clean_funasr_text(text)
+
+
+def extract_transcription_text(result) -> str:
+    if isinstance(result, str):
+        return result.strip()
+    text = getattr(result, "text", "")
+    if text:
+        return str(text).strip()
+    if isinstance(result, dict):
+        return str(result.get("text", "")).strip()
+    return str(result or "").strip()
+
+
+def build_asr_extra_body(config: Config) -> dict:
+    body = {}
+    if config.asr_extra_body:
+        parsed = json.loads(config.asr_extra_body)
+        if not isinstance(parsed, dict):
+            raise ValueError("ASR_EXTRA_BODY must be a JSON object")
+        body.update(parsed)
+    if config.asr_hotwords and "hotwords" not in body:
+        body["hotwords"] = config.asr_hotwords
+    return body
 
 
 def clean_funasr_text(text: str) -> str:
@@ -840,6 +881,25 @@ def make_openai_client(config: Config) -> OpenAI:
     kwargs["http_client"] = DefaultHttpxClient(
         trust_env=False,
         timeout=config.llm_timeout_seconds,
+    )
+    kwargs["max_retries"] = config.llm_max_retries
+    return OpenAI(**kwargs)
+
+
+def make_asr_client(config: Config) -> OpenAI:
+    api_key = config.asr_api_key
+    if not api_key and config.asr_base_url and config.asr_base_url != config.llm_base_url:
+        raise RuntimeError("ASR_BASE_URL is set; configure ASR_API_KEY for the ASR provider")
+    api_key = api_key or config.llm_api_key
+    if not api_key:
+        raise RuntimeError("ASR_PROVIDER=openai requires ASR_API_KEY or LLM_API_KEY")
+    kwargs = {"api_key": api_key}
+    base_url = config.asr_base_url or config.llm_base_url
+    if base_url:
+        kwargs["base_url"] = base_url
+    kwargs["http_client"] = DefaultHttpxClient(
+        trust_env=False,
+        timeout=config.asr_timeout_seconds,
     )
     kwargs["max_retries"] = config.llm_max_retries
     return OpenAI(**kwargs)

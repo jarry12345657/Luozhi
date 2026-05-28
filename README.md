@@ -99,6 +99,21 @@ ASR_MODEL=paraformer-zh
 
 FunASR 更适合中文口语，但加载慢、内存占用高，不作为默认打包版方案。
 
+另一台电脑本地识别差时，建议优先切在线 ASR。当前已支持 OpenAI 兼容的 `/v1/audio/transcriptions` 接口，ASR 和 LLM 可以使用不同的 key 与 base URL：
+
+```env
+ASR_PROVIDER=openai
+ASR_BASE_URL=https://api.senseaudio.cn/v1
+ASR_API_KEY=你的在线ASRKey
+ASR_MODEL=senseaudio-asr-lite-1.5-260319
+ASR_LANGUAGE=zh
+ASR_TIMEOUT_SECONDS=30
+ASR_RESPONSE_FORMAT=text
+ASR_EXTRA_BODY='{"enable_punctuation":true}'
+```
+
+SenseAudio 可按需要把 `ASR_MODEL` 换成 `senseaudio-asr-1.5-260319` 或 `senseaudio-asr-pro-1.5-260319`。如果改用 OpenAI，把 `ASR_BASE_URL` 留空或改成 OpenAI 兼容地址，`ASR_MODEL` 可设为 `gpt-4o-transcribe` 或 `whisper-1`。
+
 ## 输出模式
 
 ```env

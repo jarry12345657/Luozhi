@@ -4,7 +4,11 @@ from cx_Freeze import Executable, setup
 
 
 ROOT = Path(__file__).resolve().parent
-include_files = [(".env.example", ".env.example"), ("run_kouscribe_debug.bat", "run_kouscribe_debug.bat")]
+include_files = [
+    (".env.example", ".env.example"),
+    ("env.online-asr.example", "env.online-asr.example"),
+    ("run_kouscribe_debug.bat", "run_kouscribe_debug.bat"),
+]
 if (ROOT / "models").exists():
     include_files.append(("models", "models"))
 

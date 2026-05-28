@@ -2,6 +2,7 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 
 from app import (
     APP_DISPLAY_NAME,
@@ -10,10 +11,13 @@ from app import (
     APP_SLUG,
     Config,
     apply_text_mappings,
+    build_asr_extra_body,
     build_system_prompt,
     combined_glossary,
     configured_snippets,
+    extract_transcription_text,
     find_snippet,
+    make_asr_client,
     parse_key_value_entries,
     resolve_refine_mode,
 )
@@ -73,6 +77,42 @@ class FeatureConfigTests(unittest.TestCase):
         self.assertEqual(APP_NAME_CN, "口述栈")
         self.assertEqual(APP_SLUG, "kouscribe")
         self.assertIn("KouScribe", APP_DISPLAY_NAME)
+
+    def test_online_asr_config(self) -> None:
+        os.environ["ASR_PROVIDER"] = "openai"
+        os.environ["ASR_BASE_URL"] = "https://api.senseaudio.cn/v1"
+        os.environ["ASR_API_KEY"] = "test-asr-key"
+        os.environ["ASR_MODEL"] = "senseaudio-asr-lite-1.5-260319"
+        os.environ["ASR_TIMEOUT_SECONDS"] = "45"
+        config = Config.from_env()
+        self.assertEqual(config.asr_provider, "openai")
+        self.assertEqual(config.asr_base_url, "https://api.senseaudio.cn/v1")
+        self.assertEqual(config.asr_api_key, "test-asr-key")
+        self.assertEqual(config.asr_model, "senseaudio-asr-lite-1.5-260319")
+        self.assertEqual(config.asr_timeout_seconds, 45)
+
+    def test_asr_extra_body_combines_hotwords(self) -> None:
+        os.environ["ASR_EXTRA_BODY"] = '{"enable_punctuation":true}'
+        os.environ["ASR_HOTWORDS"] = "git,Python,接口"
+        config = Config.from_env()
+        self.assertEqual(
+            build_asr_extra_body(config),
+            {"enable_punctuation": True, "hotwords": "git,Python,接口"},
+        )
+
+    def test_extract_transcription_text(self) -> None:
+        self.assertEqual(extract_transcription_text("  hello  "), "hello")
+        self.assertEqual(extract_transcription_text({"text": "你好"}), "你好")
+        self.assertEqual(extract_transcription_text(SimpleNamespace(text="接口")), "接口")
+
+    def test_online_asr_requires_dedicated_key_for_different_base_url(self) -> None:
+        os.environ["ASR_PROVIDER"] = "openai"
+        os.environ["ASR_BASE_URL"] = "https://api.senseaudio.cn/v1"
+        os.environ["LLM_BASE_URL"] = "https://token.sensenova.cn/v1"
+        os.environ["LLM_API_KEY"] = "test-llm-key"
+        config = Config.from_env()
+        with self.assertRaisesRegex(RuntimeError, "ASR_API_KEY"):
+            make_asr_client(config)
 
 
 if __name__ == "__main__":
