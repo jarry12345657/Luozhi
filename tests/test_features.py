@@ -4,6 +4,10 @@ import unittest
 from pathlib import Path
 
 from app import (
+    APP_DISPLAY_NAME,
+    APP_NAME,
+    APP_NAME_CN,
+    APP_SLUG,
     Config,
     apply_text_mappings,
     build_system_prompt,
@@ -64,7 +68,12 @@ class FeatureConfigTests(unittest.TestCase):
             mappings = parse_key_value_entries(combined_glossary(config))
             self.assertEqual(apply_text_mappings("恩西文件", mappings), "NC文件")
 
+    def test_branding_constants(self) -> None:
+        self.assertEqual(APP_NAME, "KouScribe")
+        self.assertEqual(APP_NAME_CN, "口述栈")
+        self.assertEqual(APP_SLUG, "kouscribe")
+        self.assertIn("KouScribe", APP_DISPLAY_NAME)
+
 
 if __name__ == "__main__":
     unittest.main()
-

@@ -41,5 +41,5 @@ if (Test-Path "dist-cxfreeze") {
 if ($LASTEXITCODE -ne 0) { throw "cx_Freeze build failed" }
 
 Write-Host ""
-Write-Host "Built: $PSScriptRoot\dist-cxfreeze\typeless-lite\typeless-lite.exe"
+Write-Host "Built: $PSScriptRoot\dist-cxfreeze\kouscribe\kouscribe.exe"
 Write-Host "Copy .env.example to .env next to the EXE and fill in your own API key."

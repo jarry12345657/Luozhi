@@ -28,6 +28,10 @@ from openai import DefaultHttpxClient
 
 SAMPLE_RATE = 16000
 CHANNELS = 1
+APP_NAME = "KouScribe"
+APP_NAME_CN = "口述栈"
+APP_DISPLAY_NAME = f"{APP_NAME} ({APP_NAME_CN})"
+APP_SLUG = "kouscribe"
 _WHISPER_MODELS = {}
 _FUNASR_MODELS = {}
 _LOGGING_READY = False
@@ -39,7 +43,7 @@ def env_flag(name: str, default: str = "1") -> bool:
 
 def setup_logging() -> Path:
     global _LOGGING_READY
-    log_path = app_base_dir() / "typeless-lite.log"
+    log_path = app_base_dir() / f"{APP_SLUG}.log"
     if not _LOGGING_READY:
         logging.basicConfig(
             filename=log_path,
@@ -48,7 +52,7 @@ def setup_logging() -> Path:
             encoding="utf-8",
         )
         _LOGGING_READY = True
-    logging.info("typeless-lite starting from %s", app_base_dir())
+    logging.info("%s starting from %s", APP_NAME, app_base_dir())
     return log_path
 
 
@@ -57,7 +61,7 @@ def show_fatal_error(exc: BaseException, log_path: Path) -> None:
         import tkinter.messagebox as messagebox
 
         messagebox.showerror(
-            "typeless-lite failed to start",
+            f"{APP_NAME} failed to start",
             f"{type(exc).__name__}: {exc}\n\nLog file:\n{log_path}",
         )
     except Exception:
@@ -198,7 +202,7 @@ class StatusOverlay:
         self._drag_offset = (0, 0)
 
         self.root = tk.Tk()
-        self.root.title("typeless-lite")
+        self.root.title(APP_DISPLAY_NAME)
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
         self.root.attributes("-alpha", 0.94)
@@ -407,7 +411,7 @@ class Recorder:
 def write_wav(audio: np.ndarray) -> Path:
     audio = np.clip(audio, -1.0, 1.0)
     pcm = (audio * 32767).astype(np.int16)
-    fd, name = tempfile.mkstemp(prefix="typeless_", suffix=".wav")
+    fd, name = tempfile.mkstemp(prefix=f"{APP_SLUG}_", suffix=".wav")
     os.close(fd)
     path = Path(name)
     with wave.open(str(path), "wb") as wf:
@@ -1121,7 +1125,7 @@ def main() -> None:
         config.show_overlay,
         config.preload_asr,
     )
-    parser = argparse.ArgumentParser(description="Minimal typeless-style voice input.")
+    parser = argparse.ArgumentParser(description=f"{APP_DISPLAY_NAME} voice input tool.")
     parser.add_argument("--once", type=float, help="Record once for N seconds, then exit.")
     parser.add_argument("--transcribe-file", type=Path, help="Transcribe an existing wav file, then exit.")
     parser.add_argument("--mode", help="Override REFINE_MODE for this command.")
@@ -1169,7 +1173,7 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    log_path = app_base_dir() / "typeless-lite.log"
+    log_path = app_base_dir() / f"{APP_SLUG}.log"
     try:
         main()
     except Exception as exc:

@@ -44,7 +44,7 @@ $addData += ".env.example;."
     --clean `
     --noupx `
     --onedir `
-    --name typeless-lite `
+    --name kouscribe `
     --hidden-import faster_whisper `
     --hidden-import ctranslate2 `
     --hidden-import sounddevice `
@@ -53,9 +53,9 @@ $addData += ".env.example;."
     app.py
 if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed" }
 
-Copy-Item .env.example dist\typeless-lite\.env.example -Force
-Copy-Item run_typeless_debug.bat dist\typeless-lite\run_typeless_debug.bat -Force
+Copy-Item .env.example dist\kouscribe\.env.example -Force
+Copy-Item run_kouscribe_debug.bat dist\kouscribe\run_kouscribe_debug.bat -Force
 
 Write-Host ""
-Write-Host "Built: $PSScriptRoot\dist\typeless-lite\typeless-lite.exe"
+Write-Host "Built: $PSScriptRoot\dist\kouscribe\kouscribe.exe"
 Write-Host "Copy .env.example to .env next to the EXE and fill in your own API key."

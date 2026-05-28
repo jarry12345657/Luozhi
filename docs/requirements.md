@@ -1,8 +1,8 @@
-# typeless-lite Requirements
+# KouScribe Requirements
 
 ## Goal
 
-typeless-lite is a lightweight voice input tool for Chinese speech-driven programming and daily writing. The first product goal is reliable capture, ASR, correction, formatting, and paste-to-cursor with practical configuration hooks for personal vocabulary and workflow-specific output.
+KouScribe（口述栈）is a lightweight voice input tool for Chinese speech-driven programming and daily writing. The first product goal is reliable capture, ASR, correction, formatting, and paste-to-cursor with practical configuration hooks for personal vocabulary and workflow-specific output.
 
 ## Initial Scope
 
@@ -41,4 +41,3 @@ The following eight feature directions are feasible. The first version implement
 - Startup and import self-tests must pass before release.
 - At least one real wav regression check should be run before packaging.
 - Generated packages must include `.env.example` but not repository-private secrets.
-

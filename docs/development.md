@@ -1,4 +1,4 @@
-# typeless-lite Development Notes
+# KouScribe Development Notes
 
 ## Architecture
 
@@ -54,6 +54,14 @@ Run a real wav regression:
 .\.venv310\Scripts\python.exe app.py --transcribe-file E:\jhr\test\20260527_150907_typeless_ophj3o8n.wav
 ```
 
+Run packaged EXE checks after building:
+
+```powershell
+.\dist-cxfreeze\kouscribe\kouscribe.exe --self-test-startup
+.\dist-cxfreeze\kouscribe\kouscribe.exe --self-test-imports
+.\dist-cxfreeze\kouscribe\kouscribe.exe --transcribe-file E:\jhr\test\20260527_150907_typeless_ophj3o8n.wav --mode plain
+```
+
 ## Packaging
 
 Use a clean build environment that does not include FunASR or torch:
@@ -64,6 +72,12 @@ Use a clean build environment that does not include FunASR or torch:
 
 Then copy a private `.env` beside the EXE for local testing only. Do not commit `.env`.
 
+The packaged output is:
+
+```text
+dist-cxfreeze\kouscribe\kouscribe.exe
+```
+
 ## Release Checklist
 
 - `git status` does not show `.env`.
@@ -71,4 +85,3 @@ Then copy a private `.env` beside the EXE for local testing only. Do not commit 
 - Startup/import self-tests pass.
 - Real wav regression runs successfully.
 - The final commit contains source, docs, tests, and safe examples only.
-
