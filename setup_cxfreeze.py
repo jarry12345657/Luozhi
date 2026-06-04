@@ -7,6 +7,7 @@ ROOT = Path(__file__).resolve().parent
 include_files = [
     (".env.example", ".env.example"),
     ("env.online-asr.example", "env.online-asr.example"),
+    ("env.mimo-token-plan.example", "env.mimo-token-plan.example"),
     ("run_kouscribe_debug.bat", "run_kouscribe_debug.bat"),
 ]
 if (ROOT / "models").exists():

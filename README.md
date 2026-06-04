@@ -114,6 +114,19 @@ ASR_EXTRA_BODY='{"enable_punctuation":true}'
 
 SenseAudio 可按需要把 `ASR_MODEL` 换成 `senseaudio-asr-1.5-260319` 或 `senseaudio-asr-pro-1.5-260319`。如果改用 OpenAI，把 `ASR_BASE_URL` 留空或改成 OpenAI 兼容地址，`ASR_MODEL` 可设为 `gpt-4o-transcribe` 或 `whisper-1`。
 
+小米 MiMo Token Plan ASR 使用 OpenAI 兼容的 `/v1/chat/completions` 接口，但音频请求格式与 `/audio/transcriptions` 不同，因此使用独立 provider：
+
+```env
+ASR_PROVIDER=mimo
+ASR_BASE_URL=https://token-plan-cn.xiaomimimo.com/v1
+ASR_API_KEY=你的TokenPlanKey
+ASR_MODEL=mimo-v2.5-asr
+ASR_LANGUAGE=auto
+ASR_TIMEOUT_SECONDS=60
+```
+
+`ASR_LANGUAGE=auto` 适合中文夹英文的编程口述。不同订阅区域必须使用 Token Plan 页面显示的对应 Base URL。可以直接复制 `env.mimo-token-plan.example` 为 `.env` 后填写 key。
+
 ## 输出模式
 
 ```env

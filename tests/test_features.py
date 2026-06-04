@@ -11,7 +11,9 @@ from app import (
     APP_SLUG,
     Config,
     apply_text_mappings,
+    audio_data_url,
     build_asr_extra_body,
+    build_mimo_extra_body,
     build_system_prompt,
     combined_glossary,
     configured_snippets,
@@ -113,6 +115,29 @@ class FeatureConfigTests(unittest.TestCase):
         config = Config.from_env()
         with self.assertRaisesRegex(RuntimeError, "ASR_API_KEY"):
             make_asr_client(config)
+
+    def test_mimo_asr_config_and_options(self) -> None:
+        os.environ["ASR_PROVIDER"] = "mimo"
+        os.environ["ASR_BASE_URL"] = "https://api.xiaomimimo.com/v1"
+        os.environ["ASR_API_KEY"] = "test-mimo-key"
+        os.environ["ASR_MODEL"] = "mimo-v2.5-asr"
+        os.environ["ASR_LANGUAGE"] = "auto"
+        config = Config.from_env()
+        self.assertEqual(config.asr_provider, "mimo")
+        self.assertEqual(config.asr_model, "mimo-v2.5-asr")
+        self.assertEqual(build_mimo_extra_body(config), {"asr_options": {"language": "auto"}})
+
+    def test_mimo_extra_body_preserves_explicit_language(self) -> None:
+        os.environ["ASR_LANGUAGE"] = "auto"
+        os.environ["ASR_EXTRA_BODY"] = '{"asr_options":{"language":"zh"}}'
+        config = Config.from_env()
+        self.assertEqual(build_mimo_extra_body(config), {"asr_options": {"language": "zh"}})
+
+    def test_audio_data_url(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            audio = Path(tmp) / "sample.wav"
+            audio.write_bytes(b"RIFF-test")
+            self.assertEqual(audio_data_url(audio), "data:audio/wav;base64,UklGRi10ZXN0")
 
 
 if __name__ == "__main__":

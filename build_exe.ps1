@@ -40,6 +40,8 @@ $addData += "--add-data"
 $addData += ".env.example;."
 $addData += "--add-data"
 $addData += "env.online-asr.example;."
+$addData += "--add-data"
+$addData += "env.mimo-token-plan.example;."
 
 & $venvPython -m PyInstaller `
     --noconfirm `
@@ -57,6 +59,7 @@ if ($LASTEXITCODE -ne 0) { throw "PyInstaller build failed" }
 
 Copy-Item .env.example dist\kouscribe\.env.example -Force
 Copy-Item env.online-asr.example dist\kouscribe\env.online-asr.example -Force
+Copy-Item env.mimo-token-plan.example dist\kouscribe\env.mimo-token-plan.example -Force
 Copy-Item run_kouscribe_debug.bat dist\kouscribe\run_kouscribe_debug.bat -Force
 
 Write-Host ""

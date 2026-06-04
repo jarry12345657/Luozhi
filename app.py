@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import shutil
 import logging
@@ -435,6 +436,8 @@ def write_wav(audio: np.ndarray) -> Path:
 def transcribe(path: Path, config: Config) -> str:
     if is_quiet_wav(path, config.min_audio_rms):
         return ""
+    if config.asr_provider in {"mimo", "xiaomi", "xiaomi_mimo"}:
+        return transcribe_mimo(path, config)
     if config.asr_provider == "openai":
         client = make_asr_client(config)
         transcription_args = {
@@ -466,6 +469,50 @@ def transcribe(path: Path, config: Config) -> str:
         vad_filter=config.asr_vad_filter,
     )
     return "".join(segment.text for segment in segments).strip()
+
+
+def transcribe_mimo(path: Path, config: Config) -> str:
+    client = make_asr_client(config)
+    completion = client.chat.completions.create(
+        model=config.asr_model,
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "input_audio",
+                        "input_audio": {"data": audio_data_url(path)},
+                    }
+                ],
+            }
+        ],
+        extra_body=build_mimo_extra_body(config),
+        timeout=config.asr_timeout_seconds,
+    )
+    return str(completion.choices[0].message.content or "").strip()
+
+
+def audio_data_url(path: Path) -> str:
+    mime_types = {".wav": "audio/wav", ".mp3": "audio/mpeg"}
+    suffix = path.suffix.lower()
+    if suffix not in mime_types:
+        raise ValueError("MiMo ASR only supports .wav and .mp3 audio files")
+    encoded = base64.b64encode(path.read_bytes()).decode("ascii")
+    return f"data:{mime_types[suffix]};base64,{encoded}"
+
+
+def build_mimo_extra_body(config: Config) -> dict:
+    body = {}
+    if config.asr_extra_body:
+        parsed = json.loads(config.asr_extra_body)
+        if not isinstance(parsed, dict):
+            raise ValueError("ASR_EXTRA_BODY must be a JSON object")
+        body.update(parsed)
+    options = body.setdefault("asr_options", {})
+    if not isinstance(options, dict):
+        raise ValueError("ASR_EXTRA_BODY.asr_options must be a JSON object")
+    options.setdefault("language", config.asr_language or "auto")
+    return body
 
 
 def transcribe_funasr(path: Path, config: Config) -> str:
@@ -892,7 +939,7 @@ def make_asr_client(config: Config) -> OpenAI:
         raise RuntimeError("ASR_BASE_URL is set; configure ASR_API_KEY for the ASR provider")
     api_key = api_key or config.llm_api_key
     if not api_key:
-        raise RuntimeError("ASR_PROVIDER=openai requires ASR_API_KEY or LLM_API_KEY")
+        raise RuntimeError("Online ASR requires ASR_API_KEY or LLM_API_KEY")
     kwargs = {"api_key": api_key}
     base_url = config.asr_base_url or config.llm_base_url
     if base_url:
