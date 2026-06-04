@@ -1,0 +1,1895 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="KouScribe（口述栈）产品效果、技术方案、部署与测试说明">
+  <title>KouScribe（口述栈）| 让说话直接变成可用文字</title>
+  <style>
+    :root {
+      --ink: #101820;
+      --ink-2: #1c2933;
+      --paper: #f4f7f8;
+      --white: #ffffff;
+      --muted: #5e6b73;
+      --line: #d7e0e4;
+      --cyan: #00a8b5;
+      --cyan-soft: #dff4f5;
+      --lime: #b9dc45;
+      --lime-soft: #eff7d6;
+      --coral: #f06b58;
+      --coral-soft: #fde8e4;
+      --yellow: #f0c84b;
+      --shadow: 0 18px 50px rgba(16, 24, 32, 0.12);
+      --max: 1180px;
+      --radius: 8px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      scroll-padding-top: 76px;
+    }
+
+    body {
+      margin: 0;
+      max-width: 100%;
+      overflow-x: hidden;
+      color: var(--ink);
+      background: var(--paper);
+      font-family: "Microsoft YaHei UI", "PingFang SC", system-ui, sans-serif;
+      line-height: 1.7;
+      letter-spacing: 0;
+    }
+
+    button,
+    input {
+      font: inherit;
+    }
+
+    button {
+      cursor: pointer;
+    }
+
+    img {
+      display: block;
+      max-width: 100%;
+    }
+
+    a {
+      color: inherit;
+    }
+
+    code {
+      font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+      font-size: 0.92em;
+    }
+
+    .scroll-progress {
+      position: fixed;
+      z-index: 100;
+      top: 0;
+      left: 0;
+      width: 0;
+      height: 3px;
+      background: var(--lime);
+    }
+
+    .topbar {
+      position: sticky;
+      z-index: 90;
+      top: 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 64px;
+      padding: 0 28px;
+      color: var(--white);
+      background: rgba(16, 24, 32, 0.96);
+      border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(14px);
+    }
+
+    .brand {
+      display: flex;
+      gap: 12px;
+      align-items: center;
+      min-width: 180px;
+      font-weight: 700;
+      text-decoration: none;
+    }
+
+    .brand-mark {
+      display: grid;
+      width: 34px;
+      height: 34px;
+      place-items: center;
+      color: var(--ink);
+      background: var(--lime);
+      border-radius: 6px;
+      font-family: "Cascadia Code", monospace;
+      font-size: 13px;
+    }
+
+    .nav-links {
+      display: flex;
+      gap: 24px;
+      align-items: center;
+      font-size: 13px;
+      color: #d7e0e4;
+    }
+
+    .nav-links a {
+      text-decoration: none;
+    }
+
+    .nav-links a:hover {
+      color: var(--lime);
+    }
+
+    .nav-cta,
+    .primary-action,
+    .secondary-action,
+    .demo-action,
+    .tab-button {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      min-height: 42px;
+      border-radius: 6px;
+      font-weight: 700;
+      text-decoration: none;
+      transition: transform 160ms ease, background-color 160ms ease, color 160ms ease;
+    }
+
+    .nav-cta {
+      min-height: 36px;
+      padding: 0 14px;
+      color: var(--ink);
+      background: var(--lime);
+    }
+
+    .nav-cta:hover,
+    .primary-action:hover,
+    .demo-action:hover {
+      transform: translateY(-2px);
+      background: #c9eb55;
+    }
+
+    .hero {
+      position: relative;
+      min-height: 86svh;
+      overflow: hidden;
+      color: var(--white);
+      background: var(--ink);
+      isolation: isolate;
+    }
+
+    .hero-image {
+      position: absolute;
+      z-index: -3;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center;
+    }
+
+    .hero-shade {
+      position: absolute;
+      z-index: -2;
+      inset: 0 auto 0 0;
+      width: min(66%, 900px);
+      background: rgba(16, 24, 32, 0.88);
+    }
+
+    .hero-inner {
+      display: grid;
+      align-items: center;
+      width: min(var(--max), calc(100% - 48px));
+      min-height: 86svh;
+      margin: 0 auto;
+      padding: 72px 0 88px;
+    }
+
+    .hero-copy {
+      max-width: 710px;
+      min-width: 0;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      gap: 8px;
+      align-items: center;
+      margin: 0 0 18px;
+      color: var(--lime);
+      font-family: "Cascadia Code", monospace;
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+
+    .eyebrow-dot {
+      width: 8px;
+      height: 8px;
+      background: var(--lime);
+      border-radius: 50%;
+      box-shadow: 0 0 0 7px rgba(185, 220, 69, 0.14);
+      animation: breathe 1.8s infinite;
+    }
+
+    h1,
+    h2,
+    h3,
+    p {
+      margin-top: 0;
+    }
+
+    h1 {
+      max-width: 760px;
+      margin-bottom: 22px;
+      font-size: clamp(46px, 7vw, 86px);
+      line-height: 1.02;
+      letter-spacing: 0;
+    }
+
+    h1 span {
+      color: var(--lime);
+    }
+
+    .hero-lead {
+      max-width: 650px;
+      margin-bottom: 30px;
+      color: #e4ecef;
+      font-size: clamp(17px, 2vw, 22px);
+      line-height: 1.8;
+    }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 42px;
+    }
+
+    .primary-action,
+    .secondary-action {
+      min-height: 48px;
+      padding: 0 20px;
+      border: 1px solid transparent;
+    }
+
+    .primary-action {
+      color: var(--ink);
+      background: var(--lime);
+    }
+
+    .secondary-action {
+      color: var(--white);
+      background: rgba(16, 24, 32, 0.62);
+      border-color: rgba(255, 255, 255, 0.3);
+    }
+
+    .secondary-action:hover {
+      transform: translateY(-2px);
+      border-color: var(--cyan);
+    }
+
+    .hero-facts {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px 28px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      color: #d7e0e4;
+      font-size: 14px;
+    }
+
+    .hero-facts li {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .hero-facts svg {
+      color: var(--lime);
+    }
+
+    .section {
+      padding: 94px 24px;
+    }
+
+    .section-white {
+      background: var(--white);
+    }
+
+    .section-ink {
+      color: var(--white);
+      background: var(--ink);
+    }
+
+    .section-cyan {
+      background: var(--cyan-soft);
+    }
+
+    .section-coral {
+      background: var(--coral-soft);
+    }
+
+    .container {
+      width: min(var(--max), 100%);
+      margin: 0 auto;
+    }
+
+    .section-head {
+      display: grid;
+      grid-template-columns: minmax(0, 0.85fr) minmax(300px, 1.15fr);
+      gap: 48px;
+      align-items: end;
+      margin-bottom: 50px;
+    }
+
+    .kicker {
+      margin-bottom: 10px;
+      color: var(--cyan);
+      font-family: "Cascadia Code", monospace;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .section-ink .kicker {
+      color: var(--lime);
+    }
+
+    h2 {
+      margin-bottom: 0;
+      font-size: clamp(32px, 5vw, 58px);
+      line-height: 1.12;
+      letter-spacing: 0;
+    }
+
+    .section-summary {
+      margin-bottom: 0;
+      color: var(--muted);
+      font-size: 17px;
+    }
+
+    .section-ink .section-summary {
+      color: #c5d0d5;
+    }
+
+    .plain-note {
+      padding-left: 16px;
+      border-left: 4px solid var(--lime);
+      color: var(--muted);
+    }
+
+    .demo-layout {
+      display: grid;
+      grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.18fr);
+      gap: 32px;
+      align-items: stretch;
+    }
+
+    .demo-steps {
+      display: grid;
+      gap: 0;
+      align-content: center;
+    }
+
+    .demo-step {
+      position: relative;
+      display: grid;
+      grid-template-columns: 46px 1fr;
+      gap: 16px;
+      padding: 18px 0;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .demo-step:last-child {
+      border-bottom: 0;
+    }
+
+    .step-index {
+      display: grid;
+      width: 42px;
+      height: 42px;
+      place-items: center;
+      color: var(--ink);
+      background: var(--cyan-soft);
+      border: 1px solid #b8dfe2;
+      border-radius: 50%;
+      font-family: "Cascadia Code", monospace;
+      font-weight: 700;
+    }
+
+    .demo-step.active .step-index {
+      background: var(--lime);
+      border-color: var(--lime);
+      box-shadow: 0 0 0 8px rgba(185, 220, 69, 0.16);
+    }
+
+    .demo-step h3 {
+      margin-bottom: 3px;
+      font-size: 17px;
+    }
+
+    .demo-step p {
+      margin-bottom: 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .product-stage {
+      position: relative;
+      display: grid;
+      min-height: 560px;
+      place-items: center;
+      overflow: hidden;
+      background: #17232b;
+      border: 1px solid #263740;
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+    }
+
+    .editor {
+      position: absolute;
+      inset: 22px;
+      padding: 24px;
+      overflow: hidden;
+      color: #dce7ea;
+      background: #0f171d;
+      border: 1px solid #32434b;
+      border-radius: 6px;
+      font-family: "Cascadia Code", monospace;
+      font-size: 13px;
+    }
+
+    .editor-toolbar {
+      display: flex;
+      gap: 7px;
+      padding-bottom: 18px;
+      border-bottom: 1px solid #263740;
+    }
+
+    .window-dot {
+      width: 9px;
+      height: 9px;
+      background: #61737d;
+      border-radius: 50%;
+    }
+
+    .window-dot:nth-child(1) {
+      background: var(--coral);
+    }
+
+    .window-dot:nth-child(2) {
+      background: var(--yellow);
+    }
+
+    .window-dot:nth-child(3) {
+      background: var(--lime);
+    }
+
+    .editor-lines {
+      margin-top: 28px;
+      color: #71848d;
+      line-height: 2.15;
+    }
+
+    .editor-lines .accent {
+      color: #7fd8df;
+    }
+
+    .editor-lines .warm {
+      color: #ff9d8f;
+    }
+
+    .cursor {
+      display: inline-block;
+      width: 2px;
+      height: 1.25em;
+      margin-left: 2px;
+      vertical-align: -0.24em;
+      background: var(--lime);
+      animation: blink 0.85s steps(1) infinite;
+    }
+
+    .voice-overlay {
+      position: absolute;
+      z-index: 3;
+      right: 46px;
+      bottom: 52px;
+      left: 46px;
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 18px;
+      align-items: center;
+      min-height: 84px;
+      padding: 15px 18px;
+      color: var(--white);
+      background: rgba(28, 41, 51, 0.96);
+      border: 1px solid #4b626d;
+      border-radius: 8px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.34);
+    }
+
+    .mic-state {
+      display: grid;
+      width: 50px;
+      height: 50px;
+      place-items: center;
+      color: var(--ink);
+      background: var(--lime);
+      border-radius: 50%;
+    }
+
+    .voice-copy {
+      min-width: 0;
+    }
+
+    .voice-copy strong {
+      display: block;
+      margin-bottom: 4px;
+      font-size: 15px;
+    }
+
+    .voice-copy span {
+      display: block;
+      overflow: hidden;
+      color: #aebdc4;
+      font-size: 12px;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .wave {
+      display: flex;
+      gap: 3px;
+      align-items: center;
+      justify-content: flex-end;
+      height: 38px;
+    }
+
+    .wave i {
+      display: block;
+      width: 3px;
+      height: 8px;
+      background: var(--cyan);
+      border-radius: 2px;
+      animation: wave 900ms ease-in-out infinite;
+      animation-play-state: paused;
+    }
+
+    .wave i:nth-child(2n) {
+      animation-delay: 100ms;
+    }
+
+    .wave i:nth-child(3n) {
+      animation-delay: 220ms;
+    }
+
+    .product-stage.listening .wave i {
+      animation-play-state: running;
+    }
+
+    .product-stage.processing .mic-state {
+      color: var(--white);
+      background: var(--cyan);
+      animation: rotate-pulse 1.4s linear infinite;
+    }
+
+    .product-stage.done .mic-state {
+      background: var(--lime);
+    }
+
+    .demo-result {
+      position: absolute;
+      z-index: 2;
+      inset: 96px 52px auto;
+      min-height: 130px;
+      padding: 18px;
+      color: #e8f0f2;
+      background: rgba(16, 24, 32, 0.88);
+      border-left: 4px solid var(--lime);
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 220ms ease, transform 220ms ease;
+    }
+
+    .product-stage.done .demo-result {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .demo-result small {
+      color: var(--lime);
+      font-family: "Cascadia Code", monospace;
+    }
+
+    .demo-result p {
+      margin: 8px 0 0;
+    }
+
+    .demo-action {
+      position: absolute;
+      z-index: 5;
+      right: 48px;
+      bottom: 155px;
+      min-height: 42px;
+      padding: 0 16px;
+      color: var(--ink);
+      background: var(--lime);
+      border: 0;
+    }
+
+    .metrics {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 1px;
+      margin-bottom: 52px;
+      background: var(--line);
+      border: 1px solid var(--line);
+    }
+
+    .metric {
+      min-height: 166px;
+      padding: 28px;
+      background: var(--white);
+    }
+
+    .metric-value {
+      display: block;
+      margin-bottom: 8px;
+      font-family: "Cascadia Code", monospace;
+      font-size: clamp(34px, 5vw, 52px);
+      font-weight: 700;
+      line-height: 1;
+    }
+
+    .metric-value.cyan {
+      color: var(--cyan);
+    }
+
+    .metric-value.coral {
+      color: var(--coral);
+    }
+
+    .metric-value.lime {
+      color: #769d00;
+    }
+
+    .metric strong {
+      display: block;
+      margin-bottom: 4px;
+    }
+
+    .metric span:last-child {
+      color: var(--muted);
+      font-size: 13px;
+    }
+
+    .comparison {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+    }
+
+    .compare-panel {
+      padding: 28px;
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-top: 5px solid var(--coral);
+      border-radius: var(--radius);
+    }
+
+    .compare-panel.good {
+      border-top-color: var(--lime);
+    }
+
+    .compare-label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+    }
+
+    .compare-label strong {
+      font-size: 18px;
+    }
+
+    .status-tag {
+      padding: 3px 9px;
+      color: #7d2d20;
+      background: var(--coral-soft);
+      border-radius: 4px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .good .status-tag {
+      color: #4f6f00;
+      background: var(--lime-soft);
+    }
+
+    .transcript {
+      margin: 0;
+      color: #33434b;
+      font-size: 15px;
+      line-height: 2;
+    }
+
+    mark.bad,
+    mark.good {
+      padding: 1px 3px;
+      color: inherit;
+      border-radius: 3px;
+    }
+
+    mark.bad {
+      background: var(--coral-soft);
+    }
+
+    mark.good {
+      background: var(--lime-soft);
+    }
+
+    .benchmark-note {
+      display: flex;
+      gap: 12px;
+      align-items: flex-start;
+      margin-top: 22px;
+      padding: 16px 18px;
+      background: #edf2f4;
+      border-left: 4px solid var(--cyan);
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .capability-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .capability {
+      min-height: 230px;
+      padding: 24px;
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      transition: transform 180ms ease, border-color 180ms ease;
+    }
+
+    .capability:hover {
+      transform: translateY(-5px);
+      border-color: var(--cyan);
+    }
+
+    .capability-icon {
+      display: grid;
+      width: 42px;
+      height: 42px;
+      margin-bottom: 32px;
+      place-items: center;
+      color: var(--ink);
+      background: var(--lime-soft);
+      border-radius: 6px;
+    }
+
+    .capability:nth-child(3n) .capability-icon {
+      background: var(--cyan-soft);
+    }
+
+    .capability:nth-child(4n) .capability-icon {
+      background: var(--coral-soft);
+    }
+
+    .capability h3 {
+      margin-bottom: 8px;
+      font-size: 18px;
+    }
+
+    .capability p {
+      margin-bottom: 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .journey {
+      position: relative;
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .journey::before {
+      position: absolute;
+      top: 32px;
+      right: 8%;
+      left: 8%;
+      height: 2px;
+      background: #4d606a;
+      content: "";
+    }
+
+    .journey-step {
+      position: relative;
+      z-index: 1;
+      text-align: center;
+    }
+
+    .journey-node {
+      display: grid;
+      width: 64px;
+      height: 64px;
+      margin: 0 auto 18px;
+      place-items: center;
+      color: var(--ink);
+      background: var(--lime);
+      border: 7px solid var(--ink);
+      border-radius: 50%;
+    }
+
+    .journey-step:nth-child(2n) .journey-node {
+      background: var(--cyan);
+    }
+
+    .journey-step:nth-child(3n) .journey-node {
+      background: var(--coral);
+    }
+
+    .journey-step h3 {
+      margin-bottom: 6px;
+      font-size: 15px;
+    }
+
+    .journey-step p {
+      margin-bottom: 0;
+      color: #aebdc4;
+      font-size: 12px;
+    }
+
+    .data-packet {
+      position: absolute;
+      z-index: 2;
+      top: 28px;
+      left: 8%;
+      width: 10px;
+      height: 10px;
+      background: var(--white);
+      border-radius: 50%;
+      box-shadow: 0 0 0 5px rgba(255, 255, 255, 0.15);
+      animation: travel 5.5s linear infinite;
+    }
+
+    .architecture {
+      display: grid;
+      gap: 16px;
+    }
+
+    .architecture-layer {
+      display: grid;
+      grid-template-columns: 180px 1fr;
+      min-height: 126px;
+      overflow: hidden;
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+    }
+
+    .layer-label {
+      display: grid;
+      place-items: center;
+      padding: 20px;
+      color: var(--white);
+      background: var(--ink-2);
+      text-align: center;
+    }
+
+    .layer-label strong {
+      display: block;
+      font-size: 18px;
+    }
+
+    .layer-label span {
+      font-size: 12px;
+      color: #afbec5;
+    }
+
+    .layer-items {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 1px;
+      align-items: stretch;
+      background: var(--line);
+    }
+
+    .layer-item {
+      display: grid;
+      align-content: center;
+      min-height: 124px;
+      padding: 20px;
+      background: var(--white);
+    }
+
+    .layer-item strong {
+      margin-bottom: 4px;
+    }
+
+    .layer-item span {
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .modes {
+      display: grid;
+      grid-template-columns: 280px 1fr;
+      gap: 28px;
+      align-items: start;
+    }
+
+    .tab-list {
+      display: grid;
+      gap: 8px;
+    }
+
+    .tab-button {
+      justify-content: flex-start;
+      width: 100%;
+      min-height: 48px;
+      padding: 0 14px;
+      color: var(--ink);
+      background: transparent;
+      border: 1px solid #b5cdd0;
+    }
+
+    .tab-button.active {
+      background: var(--white);
+      border-color: var(--cyan);
+      box-shadow: 4px 0 0 var(--cyan);
+    }
+
+    .mode-output {
+      min-height: 345px;
+      padding: 30px;
+      background: var(--white);
+      border: 1px solid #b5cdd0;
+      border-radius: var(--radius);
+    }
+
+    .mode-output .input-line {
+      margin-bottom: 28px;
+      padding-bottom: 22px;
+      color: var(--muted);
+      border-bottom: 1px solid var(--line);
+      font-size: 14px;
+    }
+
+    .mode-output .output-title {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin-bottom: 16px;
+      color: var(--cyan);
+      font-family: "Cascadia Code", monospace;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .mode-output pre {
+      margin: 0;
+      overflow: auto;
+      color: #22323a;
+      font-family: "Cascadia Code", "Microsoft YaHei UI", monospace;
+      font-size: 14px;
+      line-height: 1.9;
+      white-space: pre-wrap;
+    }
+
+    .privacy-layout {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 24px;
+    }
+
+    .privacy-zone {
+      padding: 30px;
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+    }
+
+    .privacy-zone.local {
+      border-top: 5px solid var(--lime);
+    }
+
+    .privacy-zone.cloud {
+      border-top: 5px solid var(--cyan);
+    }
+
+    .privacy-zone h3 {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 20px;
+    }
+
+    .check-list {
+      display: grid;
+      gap: 12px;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .check-list li {
+      display: grid;
+      grid-template-columns: 22px 1fr;
+      gap: 10px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .check-list svg {
+      color: var(--cyan);
+    }
+
+    .local .check-list svg {
+      color: #789f00;
+    }
+
+    .quality-gates {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .gate {
+      position: relative;
+      min-height: 190px;
+      padding: 24px 18px;
+      overflow: hidden;
+      background: #19262e;
+      border: 1px solid #344852;
+      border-radius: var(--radius);
+    }
+
+    .gate::after {
+      position: absolute;
+      right: -18px;
+      bottom: -28px;
+      color: rgba(255, 255, 255, 0.04);
+      font-family: "Cascadia Code", monospace;
+      font-size: 86px;
+      font-weight: 700;
+      content: attr(data-index);
+    }
+
+    .gate svg {
+      margin-bottom: 24px;
+      color: var(--lime);
+    }
+
+    .gate h3 {
+      margin-bottom: 7px;
+      font-size: 16px;
+    }
+
+    .gate p {
+      margin-bottom: 0;
+      color: #afbec5;
+      font-size: 12px;
+    }
+
+    .release-banner {
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 28px;
+      align-items: center;
+      margin-top: 32px;
+      padding: 24px 28px;
+      color: var(--ink);
+      background: var(--lime);
+      border-radius: var(--radius);
+    }
+
+    .release-banner strong {
+      display: block;
+      font-size: 18px;
+    }
+
+    .release-banner p {
+      margin-bottom: 0;
+      font-size: 13px;
+    }
+
+    .release-status {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      font-family: "Cascadia Code", monospace;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .faq-list {
+      display: grid;
+      gap: 12px;
+    }
+
+    details {
+      padding: 20px 22px;
+      background: var(--white);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+    }
+
+    summary {
+      cursor: pointer;
+      font-weight: 700;
+    }
+
+    details p {
+      margin: 14px 0 0;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .closing {
+      position: relative;
+      overflow: hidden;
+      color: var(--white);
+      background: var(--ink);
+    }
+
+    .closing-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 42px;
+      align-items: center;
+    }
+
+    .closing h2 {
+      margin-bottom: 20px;
+    }
+
+    .closing p {
+      max-width: 680px;
+      color: #b8c6cc;
+      font-size: 17px;
+    }
+
+    .talk-track {
+      padding: 28px;
+      color: var(--ink);
+      background: var(--white);
+      border-top: 5px solid var(--cyan);
+      border-radius: var(--radius);
+    }
+
+    .talk-track h3 {
+      margin-bottom: 14px;
+    }
+
+    .talk-track ol {
+      margin: 0;
+      padding-left: 20px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+
+    .footnote {
+      padding: 24px;
+      color: #899ba4;
+      background: #0b1115;
+      font-size: 12px;
+      text-align: center;
+    }
+
+    .reveal {
+      opacity: 0;
+      transform: translateY(22px);
+      transition: opacity 600ms ease, transform 600ms ease;
+    }
+
+    .reveal.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    @keyframes breathe {
+      50% {
+        box-shadow: 0 0 0 12px rgba(185, 220, 69, 0.02);
+      }
+    }
+
+    @keyframes blink {
+      50% {
+        opacity: 0;
+      }
+    }
+
+    @keyframes wave {
+      0%,
+      100% {
+        height: 7px;
+      }
+      50% {
+        height: 34px;
+      }
+    }
+
+    @keyframes rotate-pulse {
+      50% {
+        transform: rotate(180deg) scale(0.9);
+      }
+      100% {
+        transform: rotate(360deg);
+      }
+    }
+
+    @keyframes travel {
+      from {
+        left: 8%;
+      }
+      to {
+        left: 91%;
+      }
+    }
+
+    @media (max-width: 1050px) {
+      .nav-links {
+        display: none;
+      }
+
+      .capability-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .metrics {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .journey {
+        grid-template-columns: repeat(3, 1fr);
+        gap: 32px 12px;
+      }
+
+      .journey::before,
+      .data-packet {
+        display: none;
+      }
+
+      .quality-gates {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+
+      .layer-items {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+
+    @media (max-width: 780px) {
+      .topbar {
+        padding: 0 16px;
+      }
+
+      .brand {
+        min-width: 0;
+      }
+
+      .nav-cta {
+        display: none;
+      }
+
+      .hero {
+        min-height: 82svh;
+      }
+
+      .hero-shade {
+        width: 100%;
+        background: rgba(16, 24, 32, 0.83);
+      }
+
+      .hero-inner {
+        grid-template-columns: minmax(0, 1fr);
+        width: min(100% - 32px, var(--max));
+        min-height: 82svh;
+        padding: 64px 0 76px;
+      }
+
+      h1 {
+        font-size: 48px;
+      }
+
+      .hero-lead {
+        width: 100%;
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        word-break: break-all;
+      }
+
+      .hero-copy,
+      .section-head > *,
+      .demo-layout > *,
+      .comparison > *,
+      .modes > *,
+      .privacy-layout > *,
+      .closing-grid > * {
+        min-width: 0;
+        max-width: 100%;
+      }
+
+      h1,
+      h2,
+      h3,
+      p,
+      li,
+      summary {
+        max-width: 100%;
+        overflow-wrap: anywhere;
+        word-break: break-all;
+      }
+
+      .hero-facts {
+        display: grid;
+        grid-template-columns: 1fr;
+        gap: 10px;
+      }
+
+      .hero-facts li {
+        min-width: 0;
+      }
+
+      .section {
+        padding: 68px 16px;
+      }
+
+      .section-head,
+      .demo-layout,
+      .comparison,
+      .modes,
+      .privacy-layout,
+      .closing-grid {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 24px;
+      }
+
+      .capability-grid,
+      .metrics,
+      .quality-gates {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .product-stage {
+        min-height: 500px;
+      }
+
+      .voice-overlay {
+        right: 18px;
+        bottom: 28px;
+        left: 18px;
+        grid-template-columns: auto 1fr;
+      }
+
+      .wave {
+        display: none;
+      }
+
+      .demo-action {
+        right: 20px;
+        bottom: 128px;
+      }
+
+      .demo-result {
+        inset: 82px 22px auto;
+      }
+
+      .journey {
+        grid-template-columns: repeat(2, 1fr);
+      }
+
+      .architecture-layer {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .layer-items {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .release-banner {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *,
+      *::before,
+      *::after {
+        scroll-behavior: auto !important;
+        animation-duration: 1ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 1ms !important;
+      }
+
+      .reveal {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    @media print {
+      .topbar,
+      .scroll-progress,
+      .demo-action {
+        display: none;
+      }
+
+      .section,
+      .hero {
+        break-inside: avoid;
+      }
+
+      .reveal {
+        opacity: 1;
+        transform: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="scroll-progress" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <a class="brand" href="#top" aria-label="返回顶部">
+      <span class="brand-mark">KS</span>
+      <span>KouScribe · 口述栈</span>
+    </a>
+    <nav class="nav-links" aria-label="页面导航">
+      <a href="#experience">产品体验</a>
+      <a href="#results">真实效果</a>
+      <a href="#capabilities">核心能力</a>
+      <a href="#architecture">技术方案</a>
+      <a href="#quality">质量验证</a>
+    </nav>
+    <a class="nav-cta" href="#closing"><i data-lucide="presentation"></i>宣讲摘要</a>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <img class="hero-image" src="presentation-assets/kouscribe-hero.png" alt="语音、文字和代码协同工作的产品概念图">
+      <div class="hero-shade" aria-hidden="true"></div>
+      <div class="hero-inner">
+        <div class="hero-copy reveal">
+          <p class="eyebrow"><span class="eyebrow-dot"></span>VOICE → UNDERSTANDING → ACTION</p>
+          <h1>KouScribe<br><span>口述栈</span></h1>
+          <p class="hero-lead">按一下，说出来，文字就自动进入光标位置。它不只是“听写”，还会理解口语、纠正错词、补标点、按语义分段，并适配编程术语。</p>
+          <div class="hero-actions">
+            <a class="primary-action" href="#experience"><i data-lucide="play"></i>观看完整流程</a>
+            <a class="secondary-action" href="#results"><i data-lucide="bar-chart-3"></i>查看真实测试</a>
+          </div>
+          <ul class="hero-facts">
+            <li><i data-lucide="timer"></i>实测完整流程约 8.98 秒</li>
+            <li><i data-lucide="badge-check"></i>13 项自动化测试通过</li>
+            <li><i data-lucide="monitor-down"></i>Windows EXE 可分发</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-white" id="experience">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <p class="kicker">01 / 一分钟看懂</p>
+            <h2>从“说话”到“可直接使用的文字”</h2>
+          </div>
+          <p class="section-summary">非技术用户只需要记住一个键：按 <strong>F8</strong> 开始说，再按一次结束。系统会完成录音、识别、纠错、排版和粘贴。</p>
+        </div>
+
+        <div class="demo-layout reveal">
+          <div class="demo-steps">
+            <div class="demo-step active" data-demo-step="0">
+              <span class="step-index">1</span>
+              <div><h3>按 F8，说出想法</h3><p>悬浮窗和音量波形明确告诉用户“正在听”。</p></div>
+            </div>
+            <div class="demo-step" data-demo-step="1">
+              <span class="step-index">2</span>
+              <div><h3>按 F8，结束录音</h3><p>程序自动进入处理状态，无需手动上传文件。</p></div>
+            </div>
+            <div class="demo-step" data-demo-step="2">
+              <span class="step-index">3</span>
+              <div><h3>AI 识别并理解</h3><p>先听清内容，再纠错、补标点、分段和保留技术词。</p></div>
+            </div>
+            <div class="demo-step" data-demo-step="3">
+              <span class="step-index">4</span>
+              <div><h3>自动进入光标位置</h3><p>结果直接粘贴到聊天框、文档、IDE 或邮件。</p></div>
+            </div>
+          </div>
+
+          <div class="product-stage listening" id="productStage">
+            <div class="editor" aria-hidden="true">
+              <div class="editor-toolbar"><i class="window-dot"></i><i class="window-dot"></i><i class="window-dot"></i></div>
+              <div class="editor-lines">
+                <div><span class="accent">def</span> create_api_client(config):</div>
+                <div>&nbsp;&nbsp;&nbsp;&nbsp;client = APIClient(config)</div>
+                <div>&nbsp;&nbsp;&nbsp;&nbsp;<span class="warm"># 光标正在等待语音输入</span><span class="cursor"></span></div>
+              </div>
+            </div>
+            <div class="demo-result">
+              <small>RESULT PASTED TO CURSOR</small>
+              <p id="demoTypedResult">请将该接口改为异步调用；捕获异常并写入日志，然后执行 <code>git commit</code>。</p>
+            </div>
+            <button class="demo-action" id="demoAction" type="button"><i data-lucide="play"></i>重新演示</button>
+            <div class="voice-overlay">
+              <span class="mic-state" id="micState"><i data-lucide="mic"></i></span>
+              <div class="voice-copy">
+                <strong id="voiceTitle">正在听你说话</strong>
+                <span id="voiceDetail">“把这个接口改成异步调用，异常写进日志，然后 git commit”</span>
+              </div>
+              <div class="wave" aria-label="动态音量波形">
+                <i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-coral" id="results">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <p class="kicker">02 / 真实效果</p>
+            <h2>同一段音频，结果发生了什么变化</h2>
+          </div>
+          <p class="section-summary">下面不是概念演示，而是项目测试音频的真实结果。新方案使用小米 <code>mimo-v2.5-asr</code> 在线识别，避免不同电脑 CPU 与本地模型差异带来的质量波动。</p>
+        </div>
+
+        <div class="metrics reveal">
+          <div class="metric"><span class="metric-value cyan" data-count="3.78">0</span><strong>秒 · 在线 ASR</strong><span>打包版真实音频回归</span></div>
+          <div class="metric"><span class="metric-value coral" data-count="5.19">0</span><strong>秒 · 纠错排版</strong><span>保留语义并生成可用文本</span></div>
+          <div class="metric"><span class="metric-value lime" data-count="8.98">0</span><strong>秒 · 完整流程</strong><span>从音频到最终文字</span></div>
+          <div class="metric"><span class="metric-value" data-count="13">0</span><strong>项 · 自动化测试</strong><span>配置、术语、ASR 与品牌逻辑</span></div>
+        </div>
+
+        <div class="comparison reveal">
+          <article class="compare-panel">
+            <div class="compare-label"><strong>原本地轻量 ASR</strong><span class="status-tag">错词密集</span></div>
+            <p class="transcript">所以你好，我要做一个<mark class="bad">隔点化</mark>的产品，就是<mark class="bad">绿基于三电</mark>的这个呢，<mark class="bad">电部产生各电化</mark>的一个产品和产品<mark class="bad">包存</mark>的方法……</p>
+          </article>
+          <article class="compare-panel good">
+            <div class="compare-label"><strong>小米 MiMo 在线 ASR</strong><span class="status-tag">语义可读</span></div>
+            <p class="transcript">喂，你好。我要做一个<mark class="good">格点化</mark>的产品，就是<mark class="good">基于散点</mark>的斯通奈尔可见度，它是属于格点化的一个产品。产品<mark class="good">保存</mark>的话，可以先保存成 <mark class="good">NC 文件</mark>。</p>
+          </article>
+        </div>
+        <p class="benchmark-note reveal"><i data-lucide="flask-conical"></i><span>测试说明：两侧使用同一段录音。最终识别仍会受麦克风、说话环境、专业术语和服务网络影响；这里展示的是当前项目真实回归结果，不代表所有音频都固定为相同耗时。</span></p>
+      </div>
+    </section>
+
+    <section class="section section-white" id="capabilities">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <p class="kicker">03 / 产品能力</p>
+            <h2>它不只是语音转文字</h2>
+          </div>
+          <p class="section-summary">普通听写软件负责“听见”。口述栈的目标是“听懂并交付”：输出的内容尽量接近用户最终需要发送、提交或保存的版本。</p>
+        </div>
+        <div class="capability-grid">
+          <article class="capability reveal"><span class="capability-icon"><i data-lucide="audio-lines"></i></span><h3>可感知的录音状态</h3><p>悬浮窗、音量条和处理状态让用户明确知道是否正在录音、是否已开始处理。</p></article>
+          <article class="capability reveal"><span class="capability-icon"><i data-lucide="spell-check-2"></i></span><h3>口语纠错与标准化</h3><p>去除无意义口头语，修复常见错词，补充标点，并按语义组织句子与段落。</p></article>
+          <article class="capability reveal"><span class="capability-icon"><i data-lucide="braces"></i></span><h3>编程术语识别</h3><p>通过术语表保留 Git、Python、API、JSON、commit 等中英文技术词。</p></article>
+          <article class="capability reveal"><span class="capability-icon"><i data-lucide="clipboard-paste"></i></span><h3>自动粘贴到光标</h3><p>处理完成后自动复制并粘贴，无需在多个窗口之间手动搬运文本。</p></article>
+          <article class="capability reveal"><span class="capability-icon"><i data-lucide="panel-top"></i></span><h3>按应用自动切模式</h3><p>识别当前窗口标题：IDE 偏代码，微信偏聊天，Outlook 偏邮件。</p></article>
+          <article class="capability reveal"><span class="capability-icon"><i data-lucide="text-select"></i></span><h3>语音编辑选中文本</h3><p>选中已有文字后按 F7，说“改得正式一点”或“压缩成三点”，即可应用修改。</p></article>
+          <article class="capability reveal"><span class="capability-icon"><i data-lucide="history"></i></span><h3>历史与诊断</h3><p>可保存识别原文、最终文本、各阶段耗时和音频 RMS，方便定位问题。</p></article>
+          <article class="capability reveal"><span class="capability-icon"><i data-lucide="package-check"></i></span><h3>可打包分发</h3><p>Windows EXE 包含运行依赖；解压、配置 key 后即可使用，并保留本地 ASR 回退能力。</p></article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-ink">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <p class="kicker">04 / 全链路流程</p>
+            <h2>每一句话会经过六个清晰步骤</h2>
+          </div>
+          <p class="section-summary">每个环节可独立替换和诊断：录音不好、ASR 听错、术语映射错误、LLM 改写过度，都能分别定位，而不是只得到一个“结果不好”的黑盒。</p>
+        </div>
+        <div class="journey reveal">
+          <span class="data-packet" aria-hidden="true"></span>
+          <div class="journey-step"><span class="journey-node"><i data-lucide="mic"></i></span><h3>录音</h3><p>16 kHz 单声道 WAV</p></div>
+          <div class="journey-step"><span class="journey-node"><i data-lucide="activity"></i></span><h3>音量检测</h3><p>过滤静音与误触发</p></div>
+          <div class="journey-step"><span class="journey-node"><i data-lucide="cloud"></i></span><h3>语音识别</h3><p>MiMo / 本地 / 兼容接口</p></div>
+          <div class="journey-step"><span class="journey-node"><i data-lucide="book-a"></i></span><h3>术语保护</h3><p>个人词典与错词映射</p></div>
+          <div class="journey-step"><span class="journey-node"><i data-lucide="wand-sparkles"></i></span><h3>纠错排版</h3><p>LLM 理解上下文</p></div>
+          <div class="journey-step"><span class="journey-node"><i data-lucide="mouse-pointer-click"></i></span><h3>自动粘贴</h3><p>进入当前光标位置</p></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-cyan">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <p class="kicker">05 / 输出模式</p>
+            <h2>同一句话，适配不同工作场景</h2>
+          </div>
+          <p class="section-summary">识别出的内容不是固定格式。它可以根据当前窗口和用户配置，生成聊天消息、正式表达、会议笔记、邮件或代码相关文本。</p>
+        </div>
+        <div class="modes reveal">
+          <div class="tab-list" role="tablist" aria-label="输出模式">
+            <button class="tab-button active" type="button" data-mode="code"><i data-lucide="code-2"></i>编程口述</button>
+            <button class="tab-button" type="button" data-mode="chat"><i data-lucide="messages-square"></i>聊天沟通</button>
+            <button class="tab-button" type="button" data-mode="email"><i data-lucide="mail"></i>邮件表达</button>
+            <button class="tab-button" type="button" data-mode="notes"><i data-lucide="list-checks"></i>结构化笔记</button>
+          </div>
+          <div class="mode-output">
+            <p class="input-line"><strong>口述：</strong>“把这个接口改成异步的，然后异常写日志，最后提交一下。”</p>
+            <div class="output-title"><i data-lucide="sparkles"></i><span id="modeTitle">CODE MODE OUTPUT</span></div>
+            <pre id="modeContent">实现要求：
+1. 将该接口改为异步调用。
+2. 捕获异常并写入日志。
+3. 完成后执行 git commit。</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-white" id="architecture">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <p class="kicker">06 / 技术方案</p>
+            <h2>小而完整，可替换、可诊断、可分发</h2>
+          </div>
+          <p class="section-summary">当前版本以一个紧凑 Python 应用为核心，通过清晰的配置边界连接不同模型服务。重点不是堆叠复杂平台，而是保证日常输入链路可靠可用。</p>
+        </div>
+
+        <div class="architecture reveal">
+          <div class="architecture-layer">
+            <div class="layer-label"><div><strong>交互层</strong><span>用户可以直接感知</span></div></div>
+            <div class="layer-items">
+              <div class="layer-item"><strong>全局热键</strong><span>F8 输入 / F7 编辑 / F9 退出</span></div>
+              <div class="layer-item"><strong>悬浮状态窗</strong><span>Ready / Listening / Processing / Done</span></div>
+              <div class="layer-item"><strong>自动粘贴</strong><span>剪贴板与当前光标协作</span></div>
+              <div class="layer-item"><strong>应用感知</strong><span>按窗口标题切换输出模式</span></div>
+            </div>
+          </div>
+          <div class="architecture-layer">
+            <div class="layer-label"><div><strong>智能处理层</strong><span>决定准确率与可用性</span></div></div>
+            <div class="layer-items">
+              <div class="layer-item"><strong>MiMo ASR</strong><span>推荐在线识别，中文夹英文</span></div>
+              <div class="layer-item"><strong>本地 ASR 回退</strong><span>faster-whisper / FunASR</span></div>
+              <div class="layer-item"><strong>LLM 纠错</strong><span>口语标准化、分段与模式化</span></div>
+              <div class="layer-item"><strong>术语与短语</strong><span>glossary / snippets / mappings</span></div>
+            </div>
+          </div>
+          <div class="architecture-layer">
+            <div class="layer-label"><div><strong>工程保障层</strong><span>保证可运行与可交付</span></div></div>
+            <div class="layer-items">
+              <div class="layer-item"><strong>配置隔离</strong><span>.env 独立管理 API Key</span></div>
+              <div class="layer-item"><strong>诊断记录</strong><span>音频、Raw ASR、耗时、历史</span></div>
+              <div class="layer-item"><strong>自动化测试</strong><span>单元、启动、导入、真实音频</span></div>
+              <div class="layer-item"><strong>Windows 打包</strong><span>cx_Freeze 生成可分发 EXE</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-white">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <p class="kicker">07 / 部署与隐私</p>
+            <h2>哪些留在电脑，哪些发送到模型</h2>
+          </div>
+          <p class="section-summary">产品把配置与程序分开管理。公开代码和公开压缩包不包含 API Key、私人术语表、录音、日志和历史记录；用户可以选择在线识别或本地识别。</p>
+        </div>
+        <div class="privacy-layout reveal">
+          <article class="privacy-zone local">
+            <h3><i data-lucide="laptop"></i>保留在本机</h3>
+            <ul class="check-list">
+              <li><i data-lucide="check-circle-2"></i><span>全局热键、悬浮窗、录音控制和自动粘贴。</span></li>
+              <li><i data-lucide="check-circle-2"></i><span>API Key 存储在忽略 Git 的私人 <code>.env</code> 文件。</span></li>
+              <li><i data-lucide="check-circle-2"></i><span>个人术语表、快捷短语、历史与诊断文件。</span></li>
+              <li><i data-lucide="check-circle-2"></i><span>可选择本地 faster-whisper / FunASR，不发送音频到在线 ASR。</span></li>
+            </ul>
+          </article>
+          <article class="privacy-zone cloud">
+            <h3><i data-lucide="cloud-cog"></i>按配置调用云端</h3>
+            <ul class="check-list">
+              <li><i data-lucide="check-circle-2"></i><span>在线 ASR 模式会把本次录音发送给所配置的 ASR 服务。</span></li>
+              <li><i data-lucide="check-circle-2"></i><span>LLM 纠错会把 ASR 原文发送给所配置的文本模型服务。</span></li>
+              <li><i data-lucide="check-circle-2"></i><span>ASR 与 LLM 可使用不同服务商、Base URL 和 Key。</span></li>
+              <li><i data-lucide="check-circle-2"></i><span>分发 zip 已自动排除 <code>.env</code>、录音、日志、历史和私人术语表。</span></li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-ink" id="quality">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <p class="kicker">08 / 质量验证</p>
+            <h2>不是“能跑”，而是经过完整交付检查</h2>
+          </div>
+          <p class="section-summary">发布前同时检查代码逻辑、Windows 运行依赖、真实模型接口、真实音频流程、隐私文件和 Git 提交内容，减少“本机能用，换电脑闪退”的问题。</p>
+        </div>
+        <div class="quality-gates reveal">
+          <article class="gate" data-index="01"><i data-lucide="test-tube-2"></i><h3>13 项单元测试</h3><p>覆盖配置、术语映射、输出模式和 MiMo ASR 请求格式。</p></article>
+          <article class="gate" data-index="02"><i data-lucide="file-check-2"></i><h3>编译检查</h3><p>确认 Python 源码无语法错误，可被正常加载。</p></article>
+          <article class="gate" data-index="03"><i data-lucide="package-open"></i><h3>EXE 启动与导入</h3><p>验证打包程序和原生依赖在 Windows 下能够加载。</p></article>
+          <article class="gate" data-index="04"><i data-lucide="audio-waveform"></i><h3>真实音频回归</h3><p>使用问题音频跑完整 ASR、纠错和诊断流程。</p></article>
+          <article class="gate" data-index="05"><i data-lucide="shield-check"></i><h3>敏感信息扫描</h3><p>确认 Git diff 与公开 zip 不包含 Key 和私人数据。</p></article>
+        </div>
+        <div class="release-banner reveal">
+          <div><strong>当前版本已完成 GitHub 推送与 Windows 分发包验证</strong><p>最新集成包含小米 MiMo Token Plan ASR，并保留本地 ASR 回退路径。</p></div>
+          <span class="release-status"><i data-lucide="git-commit-horizontal"></i>a4aa294</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="section section-white">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <p class="kicker">09 / 常见问题</p>
+            <h2>非技术用户通常会问什么</h2>
+          </div>
+          <p class="section-summary">下面这些答案可以直接用于对外介绍、演示问答或产品评审。</p>
+        </div>
+        <div class="faq-list reveal">
+          <details open><summary>它和系统自带语音输入有什么区别？</summary><p>系统语音输入通常只负责转成文字。口述栈在识别后还会做上下文纠错、专业术语保护、标点和分段，并把结果自动放进当前光标位置。</p></details>
+          <details><summary>它必须联网吗？</summary><p>推荐方案使用在线 MiMo ASR 和在线 LLM，因此需要联网。项目同时保留本地 faster-whisper 和 FunASR 路径，可用于离线或隐私敏感场景，但准确率、速度和电脑性能相关。</p></details>
+          <details><summary>换一台 Windows 电脑能直接运行吗？</summary><p>可以使用经过验证的完整 Windows 分发目录。需要把私人 <code>.env</code> 配置放到 EXE 同目录；只复制单个 EXE 不够，因为运行依赖在同级文件夹中。</p></details>
+          <details><summary>技术词还是听错怎么办？</summary><p>可以在 <code>glossary.txt</code> 中写常用词或“错词=正确词”。它既能告诉模型优先保留 Git、Python、API 等词，也能强制修复个人项目中的常见误识别。</p></details>
+          <details><summary>结果改写过度怎么办？</summary><p>可切换为 <code>plain</code> 模式、调整提示词和术语映射，也能通过保存的 Raw ASR 与最终文本对比，判断问题发生在识别阶段还是纠错阶段。</p></details>
+        </div>
+      </div>
+    </section>
+
+    <section class="section closing" id="closing">
+      <div class="container closing-grid">
+        <div class="reveal">
+          <p class="kicker">10 / 对外宣讲摘要</p>
+          <h2>让表达的速度，接近思考的速度</h2>
+          <p>KouScribe（口述栈）把语音识别、上下文纠错、技术术语和桌面输入整合成一条简单链路。用户不需要理解 ASR、LLM 或 API，只需要按 F8，说出想法，再按一次 F8。</p>
+          <div class="hero-actions">
+            <a class="primary-action" href="#experience"><i data-lucide="rotate-ccw"></i>回看产品演示</a>
+            <a class="secondary-action" href="#architecture"><i data-lucide="network"></i>查看技术方案</a>
+          </div>
+        </div>
+        <aside class="talk-track reveal">
+          <h3>建议的 3 分钟现场演示</h3>
+          <ol>
+            <li>先展示悬浮窗，按 F8 说一句包含 Git / Python / API 的话。</li>
+            <li>让结果自动进入聊天框或代码编辑器，强调无需复制粘贴。</li>
+            <li>展示 Raw ASR 与最终文字，解释“听清”和“写好”是两个阶段。</li>
+            <li>最后展示同一录音的新旧 ASR 对比和 8.98 秒实测数据。</li>
+          </ol>
+        </aside>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footnote">
+    KouScribe（口述栈）产品与技术方案说明 · 数据基于当前项目真实回归测试 · 页面生成日期：2026-06-04
+  </footer>
+
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <script>
+    if (window.lucide) {
+      lucide.createIcons({ strokeWidth: 1.8 });
+    }
+
+    const progress = document.querySelector(".scroll-progress");
+    const updateProgress = () => {
+      const scrollable = document.documentElement.scrollHeight - window.innerHeight;
+      progress.style.width = `${scrollable > 0 ? (window.scrollY / scrollable) * 100 : 0}%`;
+    };
+    window.addEventListener("scroll", updateProgress, { passive: true });
+    updateProgress();
+
+    const revealObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("visible");
+          revealObserver.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12 });
+    document.querySelectorAll(".reveal").forEach((element) => revealObserver.observe(element));
+
+    const counterObserver = new IntersectionObserver((entries) => {
+      entries.forEach((entry) => {
+        if (!entry.isIntersecting) return;
+        const target = Number(entry.target.dataset.count);
+        const decimal = String(target).includes(".");
+        const duration = 900;
+        const start = performance.now();
+        const tick = (now) => {
+          const ratio = Math.min((now - start) / duration, 1);
+          const value = target * (1 - Math.pow(1 - ratio, 3));
+          entry.target.textContent = decimal ? value.toFixed(2) : Math.round(value);
+          if (ratio < 1) requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+        counterObserver.unobserve(entry.target);
+      });
+    }, { threshold: 0.6 });
+    document.querySelectorAll("[data-count]").forEach((element) => counterObserver.observe(element));
+
+    const stage = document.getElementById("productStage");
+    const demoAction = document.getElementById("demoAction");
+    const voiceTitle = document.getElementById("voiceTitle");
+    const voiceDetail = document.getElementById("voiceDetail");
+    const demoSteps = [...document.querySelectorAll("[data-demo-step]")];
+    let demoTimers = [];
+
+    const setDemoState = (index, state, title, detail) => {
+      stage.className = `product-stage ${state}`;
+      voiceTitle.textContent = title;
+      voiceDetail.textContent = detail;
+      demoSteps.forEach((step, stepIndex) => step.classList.toggle("active", stepIndex === index));
+    };
+
+    const runDemo = () => {
+      demoTimers.forEach(clearTimeout);
+      demoTimers = [];
+      setDemoState(0, "listening", "正在听你说话", "音量波形随声音实时跳动");
+      demoTimers.push(setTimeout(() => setDemoState(1, "processing", "录音结束，正在上传", "音频已捕获，开始处理"), 1700));
+      demoTimers.push(setTimeout(() => setDemoState(2, "processing", "正在识别与纠错", "保留 Git、Python、API 等技术词"), 3000));
+      demoTimers.push(setTimeout(() => setDemoState(3, "done", "已完成并粘贴", "结果已进入当前光标位置"), 4700));
+    };
+    demoAction.addEventListener("click", runDemo);
+    const demoObserver = new IntersectionObserver((entries) => {
+      if (entries[0].isIntersecting) {
+        runDemo();
+        demoObserver.disconnect();
+      }
+    }, { threshold: 0.45 });
+    demoObserver.observe(stage);
+
+    const modeContent = {
+      code: {
+        title: "CODE MODE OUTPUT",
+        content: "实现要求：\\n1. 将该接口改为异步调用。\\n2. 捕获异常并写入日志。\\n3. 完成后执行 git commit。"
+      },
+      chat: {
+        title: "CHAT MODE OUTPUT",
+        content: "我准备把这个接口改成异步调用，同时补充异常日志。完成后我会提交代码。"
+      },
+      email: {
+        title: "EMAIL MODE OUTPUT",
+        content: "您好，\\n\\n我计划将该接口调整为异步调用，并完善异常日志记录。修改完成后会及时提交代码。\\n\\n谢谢。"
+      },
+      notes: {
+        title: "NOTES MODE OUTPUT",
+        content: "待办事项\\n- 将接口改为异步调用\\n- 增加异常日志\\n- 完成后提交代码"
+      }
+    };
+
+    document.querySelectorAll("[data-mode]").forEach((button) => {
+      button.addEventListener("click", () => {
+        document.querySelectorAll("[data-mode]").forEach((item) => item.classList.remove("active"));
+        button.classList.add("active");
+        const mode = modeContent[button.dataset.mode];
+        document.getElementById("modeTitle").textContent = mode.title;
+        document.getElementById("modeContent").textContent = mode.content;
+      });
+    });
+  </script>
+</body>
+</html>
