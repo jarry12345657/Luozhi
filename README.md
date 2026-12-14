@@ -2,340 +2,79 @@
 
 ![落纸 Luozhi：言出有声，落纸成文。Speak freely. Write beautifully.](docs/luozhi-brand.png)
 
-落纸是一个面向中文口语化编程和日常输入的 Windows 工具。它支持本地或在线转写、纠错分段、语音提问、翻译和自动粘贴。
+落纸是 Windows 桌面语音输入工具。在记事本、聊天框或代码编辑器里点好光标，按一下**右 Alt** 开始说话，再按一下结束。落纸将录音转成文字，整理后尝试粘贴到原窗口。它不会替你按回车发送。
 
-从 0.3.1 起，KouScribe（口述栈）更名为落纸 Luozhi。为兼容现有安装，程序仍叫 `kouscribe.exe`，原目录、`.env`、词典和历史记录位置不变。旧版设计见 [0.2 体验与技术方案](docs/desktop-0.2.md)。
+> 说：“嗯，你帮我看看这个接口，能不能改成分页？另外，先不要改数据库。”
+>
+> 听写示例：“你帮我看看这个接口，能不能改成分页？<br>
+> 另外，先不要改数据库。”
+>
+> 想直接得到答案？不选中文字，按 **右 Alt + 空格** 开始提问。普通听写以保留原意为先，发现疑似代答会退回本地整理。模型和检测规则都可能出错，请核对后再发送。
 
-对外宣讲与产品技术方案页面：
+## 从哪开始
 
-```text
-docs/kouscribe-product-brief.html
-```
+| 你拿到的是 | 怎么运行 |
+| --- | --- |
+| 含 `kouscribe.exe`、`lib`、`ui` 的 Windows 分发包 | 完整解压到自己可写的文件夹，按下面的方式选配置，再双击 `kouscribe.exe`。不必安装 Python。 |
+| GitHub 的 **Code → Download ZIP**，或者 `git clone` | 这是源码，没有 EXE、模型权重和私人密钥。先按[源码运行](#源码运行)安装依赖。 |
 
-直接用浏览器打开即可查看动态流程、真实效果对比、技术架构、部署安全和测试结果。
+建议使用 Windows 10/11 x64、带麦克风的电脑。先允许桌面应用访问麦克风，退出其他占用右 Alt 的听写软件。**原名 KouScribe（口述栈）**，旧的程序文件名、配置和历史位置保持不变。升级前退出旧版，备份私人文件，别用示例覆盖已有 `.env`。
 
-## 功能
+### 选择一种配置
 
-- `右 Alt`：点按一次开始，再点按一次结束。不要按住说话
-- `右 Alt + 空格`：选中文字后说“改成正式语气”或“解释这个词”；无选区时直接提问。松开组合键开始，再点按右 Alt 完成
-- `右 Alt + 右 Shift`：开始翻译，点按右 Alt 完成。默认译成英语
-- `Esc`：录音期间放弃本次录音
-- `F9`：退出程序
-- 待机时隐藏悬浮条。录音时显示自适应波形、时长、识别和整理阶段；左侧停止，右侧 × 取消，结束自动收起
-- 在 Windows 通知区域找带朱红圆点的墨绿色声波图标（可能在隐藏图标里）。左键打开输入设置，右键进入设置、历史、术语表、快捷键或退出
-- 支持纠错、补标点、按语义分段
-- 支持输出模式：普通、聊天、正式、邮件、笔记、代码、英文翻译
-- 支持业务术语表、错词映射和语音快捷短语
-- 支持按当前窗口标题自动切换输出模式
-- 支持历史记录、重试上一条纠错、查看最新诊断
-- 可选保存每次录音和诊断文本，方便排查录音、ASR 和配置问题
+配置与 `app.py` 或 `kouscribe.exe` 放在同一目录。下面命令在该目录的 PowerShell 中运行，**二选一**；已有 `.env` 时直接编辑。也可用资源管理器复制并改名，注意不要保存成 `.env.txt`。
 
-## 桌面界面与听写保护
-
-0.3 使用 PySide6 / Qt Quick。托盘左键打开输入页，可测试麦克风、保存输出与隐私设置，或关闭自动粘贴。历史页上下对照整理结果与原始识别。设置 `KOUSCRIBE_UI=tk` 并重启可回到旧版界面。
-
-- 右 Alt 听写时，问题和命令都是要输入的文字。例如“请检查一下接口”不应变成“接口已检查”。程序会检查人称反转、请求或疑问丢失、复述后追加回答等情况，发现异常后使用本地整理的转写，保留术语替换，不再次请求模型。该检查不能保证发现所有语义错误。
-- 需要模型回答时用右 Alt + 空格。翻译和选区编辑各自独立，明确口述函数结构仍支持代码生成。
-- 源码版另有设计预览：`python preview_ui.py`。示例记录、词典和试音都是模拟数据，不使用麦克风或模型，不修改正式设置。
-
-## 快速运行
-
-首次使用：关闭占用右 Alt 的其他语音工具，解压整个分发包，在 `kouscribe.exe` 旁放置自己的 `.env`。可从 `.env.example` 开始（本地 Whisper），或用 `env.mimo-token-plan.example`（小米识别和 Flash 整理共用一个 Token Plan，仅需填 `ASR_API_KEY`）。没有可用文字模型时仅做转写、基础清理、术语替换和模板展开，无法提问、编辑和翻译。
-
-源码运行（在仓库根目录，Python 3.10 x64）：
+**A. 不用密钥，先在本地试一试。** 默认使用 CPU 上的 Whisper base。没有模型时第一次使用需要联网下载；模型就绪后不需要在线语音或文字服务。默认仅做基础清理和词典替换，不提供模型问答、翻译或改写。
 
 ```powershell
+Copy-Item .env.example .env
+```
+
+**B. 用自己的小米 MiMo Token Plan。** 录音和文字会发往配置的服务，可能占用额度。按自己的订阅核对 `ASR_BASE_URL` 和模型权限，再在本地填写 `ASR_API_KEY`。模板已设置识别和文字整理共用该密钥。
+
+```powershell
+Copy-Item env.mimo-token-plan.example .env
+notepad .env
+```
+
+其他兼容接口、FunASR、离线模型路径和术语设置见[使用手册](docs/usage.md)。在线识别必须显式填写 `ASR_BASE_URL`，不会自动借用文字服务地址。
+
+### 源码运行
+
+以下命令使用 Python 3.10 x64，包含 pip、venv 和 Tk。已下载源码 ZIP 的用户在解压后的项目目录打开 PowerShell，跳过前两行。
+
+```powershell
+git clone https://github.com/jarry12345657/typeless-lite.git
+cd typeless-lite
 py -3.10 -m venv .venv310
 .\.venv310\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+选好上面的一种配置后运行：
+
+```powershell
 .\.venv310\Scripts\python.exe app.py
 ```
 
-打包版运行：
-
-```powershell
-.\kouscribe.exe
-```
-
-如果程序一闪而过，运行调试脚本：
-
-```powershell
-.\run_kouscribe_debug.bat
-```
-
-调试脚本会保留窗口，并输出 `kouscribe.log`。
-
-## 配置
-
-复制 `.env.example` 为 `.env`，然后填模型服务配置：
-
-```env
-LLM_BASE_URL=https://token.sensenova.cn/v1
-LLM_API_KEY=你的模型服务 key
-LLM_MODEL=sensenova-6.8-flash-lite
-LLM_REASONING_EFFORT=none
-```
-
-`.env` 是私人配置，不能提交到 GitHub。上述配置用于独立的文字服务。切换其他服务前检查该服务支持的参数，默认可留空 `LLM_REASONING_EFFORT`。
-
-### 低延迟听写
-
-使用小米语音时可启用以下选项，重启生效：
-
-```env
-MIMO_TEXT_MODEL=mimo-v2.6-flash
-DICTATION_BUDGET_SECONDS=3
-REFINE_FALLBACK_TO_RAW=1
-```
-
-- 设置 `MIMO_TEXT_MODEL` 后，识别和文字处理均使用小米的 `ASR_BASE_URL` 与 `ASR_API_KEY`，关闭思考，不使用独立的 `LLM_*` 地址、模型与 Key。清空该项即可恢复独立的文字服务。不会自动升级到 Pro。
-- 普通听写的整理阶段最多等 3 秒（不含录音和识别）。超时后用本地术语替换、有限的填充词清理与分段，不再次粘贴。语音编辑、问答、翻译、历史重试、命令行文件测试仍按模型自身超时执行。
-- 将等待时间改成 `0` 可跳过普通听写的文字模型，不再自动生成代码；在线语音识别仍会请求小米。关闭 `REFINE_FALLBACK_TO_RAW` 会取消此等待上限及本地回退。
-- 选择语音输入前先点入目标输入框。窗口未变化时发送 Ctrl+V，目标应用需要支持粘贴。历史中的 `delivery` 标明发出粘贴、只复制或预览；程序无法确认第三方应用实际接收的内容。
-
-## 热键
-
-```env
-HOTKEY_START=
-HOTKEY_STOP=
-HOTKEY_TOGGLE=right alt
-HOTKEY_EDIT_SELECTION=right alt+space
-HOTKEY_TRANSLATE=right alt+right shift
-HOTKEY_EXIT=f9
-TRANSLATE_TARGET=英语
-INPUT_DEVICE=
-```
-
-升级时已有的 `.env` 优先。修改上述热键后重启，设置页「快捷键」可核对。需要独立的开始、停止键时，将 `HOTKEY_TOGGLE` 置空，再填 `HOTKEY_START` 和 `HOTKEY_STOP`。右 Alt 专用于落纸，依赖 AltGr 输入特殊字符的键盘建议改用 F8、F7 等并清空不需要的组合键。
-
-听写结果出来时，若已切换窗口，默认只复制，可回到原窗口按 `Ctrl+V`；同一窗口使用当时的光标位置。选区编辑会复核窗口和选中的文字，发生变化时仅预览。若应用不支持 Ctrl+C，将无法捕获选区。请勿在密码框或敏感内容上使用。
-
-## ASR 配置
-
-默认轻量配置：
-
-```env
-ASR_PROVIDER=local
-ASR_MODEL=base
-ASR_LANGUAGE=zh
-ASR_DEVICE=cpu
-ASR_COMPUTE_TYPE=int8
-ASR_BEAM_SIZE=3
-ASR_HOTWORDS=
-ASR_INITIAL_PROMPT=
-ASR_CONDITION_ON_PREVIOUS_TEXT=0
-ASR_VAD_FILTER=0
-PRELOAD_ASR=0
-```
-
-`ASR_PROVIDER=local` 使用 faster-whisper，CPU 上速度较快，但中文业务词容易听错。中文术语优先放在 `glossary.txt`，不要默认放进 `ASR_HOTWORDS`，因为实测中文热词可能导致 faster-whisper 变慢或重复。
-
-高准确率源码模式可试 FunASR：
-
-```env
-ASR_PROVIDER=funasr
-ASR_MODEL=paraformer-zh
-```
-
-安装 FunASR 依赖：
-
-```powershell
-.\.venv310\Scripts\python.exe -m pip install -r requirements-funasr.txt
-.\.venv310\Scripts\python.exe -m pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
-```
-
-FunASR 更适合中文口语，但加载慢、内存占用高，不作为默认打包版方案。
-
-另一台电脑本地识别差时，建议优先切在线 ASR。当前已支持 OpenAI 兼容的 `/v1/audio/transcriptions` 接口，ASR 和 LLM 可以使用不同的 key 与 base URL：
-
-```env
-ASR_PROVIDER=openai
-ASR_BASE_URL=https://api.senseaudio.cn/v1
-ASR_API_KEY=你的在线ASRKey
-ASR_MODEL=senseaudio-asr-lite-1.5-260319
-ASR_LANGUAGE=zh
-ASR_TIMEOUT_SECONDS=30
-ASR_RESPONSE_FORMAT=text
-ASR_EXTRA_BODY='{"enable_punctuation":true}'
-```
-
-SenseAudio 可按需要把 `ASR_MODEL` 换成 `senseaudio-asr-1.5-260319` 或 `senseaudio-asr-pro-1.5-260319`。如果改用 OpenAI，把 `ASR_BASE_URL` 留空或改成 OpenAI 兼容地址，`ASR_MODEL` 可设为 `gpt-4o-transcribe` 或 `whisper-1`。
-
-小米 MiMo Token Plan ASR 使用 OpenAI 兼容的 `/v1/chat/completions` 接口，但音频请求格式与 `/audio/transcriptions` 不同，因此使用独立 provider：
-
-```env
-ASR_PROVIDER=mimo
-ASR_BASE_URL=https://token-plan-cn.xiaomimimo.com/v1
-ASR_API_KEY=你的TokenPlanKey
-ASR_MODEL=mimo-v2.5-asr
-ASR_LANGUAGE=auto
-ASR_TIMEOUT_SECONDS=60
-```
-
-`ASR_LANGUAGE=auto` 适合中文夹英文的编程口述。不同订阅区域必须使用 Token Plan 页面显示的对应 Base URL。可以直接复制 `env.mimo-token-plan.example` 为 `.env` 后填写 key。
-
-## 输出模式
-
-```env
-REFINE_MODE=auto
-REFINE_EXTRA_INSTRUCTION=
-```
-
-可用模式：
-
-```text
-auto
-plain
-chat
-formal
-email
-notes
-prompt
-code
-translate_en
-```
-
-临时用命令指定模式：
-
-```powershell
-.\.venv310\Scripts\python.exe app.py --transcribe-file E:\jhr\test\sample.wav --mode code
-```
-
-## 编程术语表
-
-`.env` 中启用术语表文件：
-
-```env
-REFINE_GLOSSARY_FILE=glossary.txt
-```
-
-`glossary.txt` 放在源码目录或 exe 同级目录。写法：
-
-```text
-Git
-GitHub
-Python
-API
-接口
-接口文档
-JSON
-HTTP
-
-吉特=Git
-派森=Python
-诶屁艾=API
-杰森=JSON
-康菲格=Config
-普须=push
-普尔=pull
-康密特=commit
-```
-
-规则：
-
-- 只写一个词：告诉 LLM 这是常用技术词，优先保留或修正成这个词
-- 写 `错词=正确词`：强制把常见误识别改成正确写法
-
-设置页「术语表」编辑的是这个文件，保存后下次请求生效，无须重启。内联 `REFINE_GLOSSARY` 仍可在 `.env` 单独配置。
-
-## 快捷短语
-
-`.env` 中启用快捷短语文件：
-
-```env
-SNIPPETS_FILE=snippets.txt
-```
-
-`snippets.txt` 示例：
-
-```text
-插入日报=今日完成：\n\n遇到问题：\n\n明日计划：
-插入签名=谢谢。\n张三
-```
-
-整句说“插入日报”或“帮我插入日报模板”时会直接输出模板；在较长段落中提及模板不会丢弃上下文。
-
-## App 自动模式
-
-```env
-APP_PROFILE_RULES=Codex=auto;Code=code;Visual Studio=code;Cursor=code;PyCharm=code;IDEA=code;微信=chat;WeChat=chat;Outlook=email
-```
-
-在 `auto` 模式下按标题顺序匹配第一条规则。用编程助手时建议在「输入」选择「编程需求」或把 `Codex=prompt;Cursor=prompt;` 放在规则最前面。口述函数体时选「口述代码」。
-
-## 历史和诊断
-
-```env
-SAVE_HISTORY=1
-HISTORY_FILE=history.jsonl
-HISTORY_DAYS=0
-SAVE_AUDIO=1
-SAVE_AUDIO_DIR=recordings
-```
-
-查看历史：
-
-```powershell
-.\.venv310\Scripts\python.exe app.py --history 5
-```
-
-重试上一条纠错：
-
-```powershell
-.\.venv310\Scripts\python.exe app.py --retry-last
-```
-
-查看最新诊断：
-
-```powershell
-.\.venv310\Scripts\python.exe app.py --diagnostics-last
-```
-
-启用 `SAVE_AUDIO` 后，录音和诊断（含识别失败）保存为 `.wav` 和同名 `.txt`，可用于排查麦克风或 ASR 问题。历史可能含窗口标题、选区、原文和整理结果。历史天数 0 不限，非零时在写入新历史时清理过期记录，不清理录音。关闭保存不删除已有文件。在线 ASR 会发送音频；在线文字模型会接收转写及相应模式下的选区和术语。试音不保存、不上传。
-
-## 自检和测试
-
-源码测试：
-
-```powershell
-.\.venv310\Scripts\python.exe -m unittest discover -s tests
-.\.venv310\Scripts\python.exe -m py_compile app.py
-.\.venv310\Scripts\python.exe app.py --self-test-startup
-.\.venv310\Scripts\python.exe app.py --self-test-imports
-```
-
-测试已有 wav 文件，不复制也不粘贴：
-
-```powershell
-.\.venv310\Scripts\python.exe app.py --transcribe-file E:\jhr\test\20260527_150907_typeless_ophj3o8n.wav
-```
-
-打包版自检：
-
-```powershell
-.\kouscribe.exe --self-test-startup
-.\kouscribe.exe --self-test-ui
-.\kouscribe.exe --self-test-imports
-.\kouscribe.exe --self-test-asr .\sample.wav
-```
-
-## 打包
-
-推荐使用 `cx_Freeze`。PyInstaller 在本机曾复现 native 访问冲突，不作为推荐分发方式。
-
-```powershell
-.\build_cxfreeze.ps1 -SkipModelDownload -PythonExe D:\Python310\python.exe -VenvDir .venv-build
-```
-
-输出目录：
-
-```text
-artifacts\release-时间戳\kouscribe
-```
-
-只压缩新构建的干净文件夹，切勿压缩已使用的安装目录。首次打包没有模型时去掉 `-SkipModelDownload`，脚本会下载默认的 base 模型。在线自检必须指定非静音 WAV；本地不传 WAV 时只加载模型。
-
-## 安全
-
-- 不要提交 `.env`
-- 不要把带 API Key 的 `.env` 放进公开压缩包
-- `glossary.txt` 和 `snippets.txt` 可能包含私人项目名，默认 ignored
+### 第一次听写
+
+1. 在 Windows 通知区域找带红点的墨绿色声波图标，可能藏在向上的小箭头里。**待机时没有悬浮条**。左键打开设置，右键打开菜单。
+2. 点「麦克风试音」，确认波形随声音变化。选错设备可切换，停止试音后点「保存设置」。
+3. 在记事本点入空白处，按右 Alt，说“一会儿把文档发给我”，再按右 Alt。等待识别与整理结束。窗口切换时通常只复制，回到输入框按 `Ctrl+V` 即可。
+4. 右键托盘图标打开「历史记录」，对照原始识别和整理结果。历史默认保存在本机；可在设置中关闭或设保留天数。录音默认不保存。
+
+| 默认按键 | 作用 |
+| --- | --- |
+| 右 Alt | 点按一次开始，再点按一次完成。无需长按 |
+| 右 Alt + 空格 | 无选区提问；有选区则提问或改写。松开组合键开始，右 Alt 完成 |
+| 右 Alt + 右 Shift | 翻译，默认目标是英语。右 Alt 完成 |
+| Esc | 录音中取消，本次不提交识别 |
+| F9 | 退出程序，也可用托盘菜单 |
+
+自动粘贴通过剪贴板和 `Ctrl+V` 实现，不能确认第三方软件实际接收。不要在密码框、敏感文档或会直接执行多行命令的终端试用。
+
+## 继续阅读
+
+- [日常使用、模型、快捷键、排错](docs/usage.md) · [隐私与反馈](SECURITY.md)
+- [功能与验收](https://github.com/jarry12345657/typeless-lite/blob/main/docs/requirements.md) · [开发、测试和打包](https://github.com/jarry12345657/typeless-lite/blob/main/docs/development.md)
+- [产品介绍 HTML](https://github.com/jarry12345657/typeless-lite/blob/main/docs/kouscribe-product-brief.html)：在源码目录中用浏览器打开，保留 `docs`、`ui` 的相对位置。页面中的旧版样例耗时不代表当前速度。

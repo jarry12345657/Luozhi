@@ -112,6 +112,28 @@ class FeatureConfigTests(unittest.TestCase):
         self.assertEqual(extract_transcription_text({"text": "你好"}), "你好")
         self.assertEqual(extract_transcription_text(SimpleNamespace(text="接口")), "接口")
 
+    def test_malformed_asr_does_not_turn_into_dictation(self) -> None:
+        self.assertEqual(extract_transcription_text(SimpleNamespace(text="")), "")
+        for response in (None, {"error": "no speech"}, {"text": None}, SimpleNamespace(text=["words"])):
+            with self.subTest(response=response), self.assertRaises(ValueError):
+                extract_transcription_text(response)
+
+    def test_missing_asr_endpoint_never_uses_text_endpoint(self) -> None:
+        config = replace(Config.from_env(), asr_provider="mimo", asr_api_key="test-asr-key",
+                         llm_base_url="https://text.example.org/v1", llm_api_key="test-llm-key")
+        with patch("app.shared_client") as client, self.assertRaisesRegex(ValueError, "ASR_BASE_URL"):
+            make_asr_client(config)
+        client.assert_not_called()
+        self.assertNotIn("test-asr-key", repr(config))
+        self.assertNotIn("test-llm-key", repr(config))
+
+    def test_same_explicit_endpoint_may_share_text_key(self) -> None:
+        config = replace(Config.from_env(), asr_provider="openai", asr_base_url="https://test.example.org/v1/",
+                         llm_base_url="https://test.example.org/v1", llm_api_key="dummy")
+        with patch("app.shared_client") as client:
+            make_asr_client(config)
+            client.assert_called_once_with("dummy", config.asr_base_url, config.llm_max_retries)
+
     def test_online_asr_requires_dedicated_key_for_different_base_url(self) -> None:
         os.environ["ASR_PROVIDER"] = "openai"
         os.environ["ASR_BASE_URL"] = "https://api.senseaudio.cn/v1"

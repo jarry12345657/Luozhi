@@ -192,6 +192,8 @@ class QtStatus(QObject):
         self.events.put(("result", text))
 
     def tick(self):
+        # Only this GUI-thread timer touches QML objects. Worker callbacks enqueue
+        # plain data so slow recognition never blocks animation or tray navigation.
         if self.stream is not None:
             self.panel.setProperty("level", self.peak)
         while not self.events.empty():

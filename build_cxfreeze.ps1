@@ -1,18 +1,15 @@
 param(
+    [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9._-]*$')]
     [string]$Model = "base",
     [switch]$SkipModelDownload,
     [string]$PythonExe = "python",
-    [string]$VenvDir = ".venv310"
+    [string]$VenvDir = ".venv-build"
 )
 
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
 $env:PYTHONIOENCODING = "utf-8"
-$env:NO_PROXY = "*"
-$env:no_proxy = "*"
-$env:HF_ENDPOINT = if ($env:HF_ENDPOINT) { $env:HF_ENDPOINT } else { "https://hf-mirror.com" }
-$env:HF_HUB_DISABLE_XET = if ($env:HF_HUB_DISABLE_XET) { $env:HF_HUB_DISABLE_XET } else { "1" }
 
 $venvPython = Join-Path $VenvDir "Scripts\python.exe"
 
@@ -35,8 +32,9 @@ if (-not $SkipModelDownload) {
 
 $release = Join-Path $PSScriptRoot ("artifacts\release-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
 $env:KOUSCRIBE_BUILD_DIR = Join-Path $release "kouscribe"
+$env:KOUSCRIBE_BUILD_MODEL = $Model
 
-& $venvPython .\setup_cxfreeze.py build_exe
+& $venvPython .\setup_cxfreeze.py build_exe --silent
 if ($LASTEXITCODE -ne 0) { throw "cx_Freeze build failed" }
 
 Write-Host ""

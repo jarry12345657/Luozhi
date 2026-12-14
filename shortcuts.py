@@ -22,6 +22,8 @@ class AltGestures:
         self.dispatch = dispatch
         self.recording = recording
         self.held = set()
+        # Keys suppressed on key-down must also be suppressed on key-up even
+        # when the user releases Alt before the other key in the chord.
         self.consumed = set()
         self.pending = None
 

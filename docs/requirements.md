@@ -1,45 +1,35 @@
-# KouScribe Requirements
+# 落纸：功能与验收
 
-## Goal
+[快速开始](../README.md) · [使用手册](usage.md) · [开发与打包](development.md) · [0.2 设计与历史测试](desktop-0.2.md)
 
-KouScribe（口述栈）is a lightweight voice input tool for Chinese speech-driven programming and daily writing. The first product goal is reliable capture, ASR, correction, formatting, and paste-to-cursor with practical configuration hooks for personal vocabulary and workflow-specific output.
+## 范围
 
-## Initial Scope
+服务于 Windows 上的中文口述编程和日常输入。主流程只有四步：按键录音、识别、整理、交给原输入窗口。默认是听写，不是聊天助手。提问、选区编辑、翻译必须有明确入口。可选在线模型；不做账户同步、后台连续监听或自动执行生成的命令。
 
-Configuration, keyboard actions and CLI diagnostics are complemented by the desktop panel. See [acceptance criteria](desktop-0.2.md).
+## 手工验收
 
-| Feature | Initial implementation | Status |
+在非敏感的记事本文档中测试。涉及在线模型时使用自己的测试账号和无敏感内容的样本。
+
+| 情况 | 操作 | 应观察到的结果 |
 | --- | --- | --- |
-| Mode switching | `REFINE_MODE` and `--mode` support `auto`, `plain`, `chat`, `formal`, `email`, `notes`, `code`, `translate_en` | Implemented |
-| Personal vocabulary | `REFINE_GLOSSARY` and `REFINE_GLOSSARY_FILE` support terms and `wrong=right` mappings | Implemented |
-| Voice snippets | `SNIPPETS` and `SNIPPETS_FILE` expand trigger phrases to reusable text | Implemented |
-| Edit selected text | `HOTKEY_EDIT_SELECTION` records an edit instruction for current selected text | Implemented |
-| Programming dictation | `code` mode and base prompt convert spoken code intent into structured code/text | Implemented |
-| History and retry | `history.jsonl`, `--history`, `--retry-last`, and `--diagnostics-last` | Implemented |
-| App profiles | `APP_PROFILE_RULES` maps active window title fragments to refine modes | Implemented |
-| Diagnostics | Saved audio diagnostics plus structured history timings and RMS | Implemented |
+| 启动与退出 | 启动两次，右键托盘，再按 F9 | 只有一个交互实例；待机无悬浮条；退出后释放快捷键 |
+| 麦克风 | 试音、选择设备，停止并保存；再开始听写 | 音量有变化，试音无历史、无请求，所选设备生效 |
+| 听写 | 点按两次右 Alt，中间说“你看看接口能不能改成分页” | 有波形、计时与阶段提示，保留提问人称，不替用户回答；最多发送一次粘贴 |
+| 本人承诺 | 说“我来检查接口，你先不要改代码” | 保留第一人称和否定，不把用户自己的承诺当成模型代答 |
+| 用户取消 | 说话时按 Esc 或点 × | 取消本次录音，不提交识别，可重新开始 |
+| 切窗 | 识别期间切换到另一个窗口 | 不粘贴到新窗口；按配置只复制或不写入 |
+| 问答 | 无选区按右 Alt + 空格提问，右 Alt 完成 | 仅展示答案，不替换输入框 |
+| 有选区 | 选中文字，再按右 Alt + 空格提出改写；再试一次并改变选区 | 仅明确改写且原窗口和选区仍匹配时可自动替换；回答、标志不明或选区变化只预览 |
+| 翻译 | 右 Alt + 右 Shift 开始，右 Alt 完成 | 有文字模型时按目标语言翻译，失败不粘贴原指令 |
+| 编程 | 分别说“请看看这个函数”和“定义一个函数 add，参数 a 和 b，返回两者之和” | 前者仍是请求，明确的函数定义可由文字模型生成代码；不执行代码 |
+| 词典与短语 | 配置“派森=Python”、日报模板，分别说词语、整句触发词和长句 | 强制映射生效；仅整句触发模板，不能吞掉长句上下文 |
+| 超时与空结果 | 模拟普通听写整理超时、在线识别异常或静音 | 默认普通听写可回退本地清理；迟到结果不再写回；无有效识别时不粘贴 |
+| 历史与录音 | 保存后重启，历史中选中旧记录并重试，再关闭保存 | 重试使用该条原文，仅预览；关闭后不新增相应文件，已有文件保留 |
+| 分发 | 在干净目录解压，用公开模板测试 | 无私人配置、录音、历史；用户可独立选择本地或自有在线服务 |
 
-## Non-Goals For This Version
+## 发布前要求
 
-- No credentials editor. Provider credentials remain in a local .env.
-- No packaged FunASR executable by default; FunASR remains a high-accuracy source-mode option because of size and memory cost.
-- Cloud ASR uses the MiMo chat-completions or compatible audio-transcription API, not a streaming service.
-
-## Functional Requirements
-
-- Tap right Alt to start/stop. Paste only to the original foreground window; otherwise copy when allowed.
-- Right Alt + Space edits or answers questions. A changed selection, untagged response or question must never overwrite the selection.
-- Right Alt + Right Shift starts translation. Finish any mode with right Alt, discard recording with Esc.
-- Display microphone levels, elapsed time, stage and delivery status. Support input tests, vocabulary, history retry and optional history expiry.
-- Press `F9` to exit.
-- Save diagnostics when `SAVE_AUDIO=1`.
-- Save text history when `SAVE_HISTORY=1`.
-- Allow direct wav testing through `--transcribe-file`.
-- Never require committing `.env` or user API keys.
-
-## Quality Requirements
-
-- All prompt/config parsing logic must have unit tests.
-- Startup and import self-tests must pass before release.
-- At least one real wav regression check should be run before packaging.
-- Generated packages must include `.env.example` but not repository-private secrets.
+- 所有自动化测试、启动、界面和原生依赖自检通过。用非私人 WAV 回归至少一条完整识别路径。
+- 检查实际分发物，而非只检查源码。记录通过的系统、模型和未验证的设备；单次延时不能当作速度承诺。
+- 不保证所有输入框支持模拟粘贴，不保证每次都能识别出模型改写意图。用户仍需复核输出。
+- 现版按整段录音发送请求，不支持实时逐字字幕。FunASR 是源码选项，不是默认打包内容。

@@ -3,21 +3,22 @@ from __future__ import annotations
 import argparse
 import base64
 import ctypes
-from difflib import SequenceMatcher
-from functools import lru_cache
 import json
-import shutil
 import logging
 import os
 import queue
 import re
+import shutil
 import sys
 import tempfile
 import threading
 import time
 import wave
+from collections import deque
 from dataclasses import dataclass, field, replace
 from datetime import datetime
+from difflib import SequenceMatcher
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable
 
@@ -27,8 +28,7 @@ import pyautogui
 import pyperclip
 import sounddevice as sd
 from dotenv import load_dotenv
-from openai import OpenAI
-from openai import DefaultHttpxClient
+from openai import DefaultHttpxClient, OpenAI
 
 import shortcuts
 from brand import APP_DISPLAY_NAME, APP_NAME, APP_NAME_CN
@@ -38,6 +38,7 @@ from desktop_ui import StatusOverlay
 SAMPLE_RATE = 16000
 CHANNELS = 1
 APP_SLUG = "kouscribe"
+MIMO_PROVIDERS = {"mimo", "xiaomi", "xiaomi_mimo"}
 _WHISPER_MODELS = {}
 _FUNASR_MODELS = {}
 _LOGGING_READY = False
@@ -81,6 +82,8 @@ def hotkey_hint(config: "Config") -> str:
 
 @dataclass(frozen=True)
 class Config:
+    """Immutable settings snapshot for a processing job. Keep API keys out of repr."""
+
     hotkey_start: str
     hotkey_stop: str
     hotkey_toggle: str
@@ -101,13 +104,13 @@ class Config:
     asr_condition_on_previous_text: bool
     asr_vad_filter: bool
     asr_base_url: str
-    asr_api_key: str
+    asr_api_key: str = field(repr=False)
     asr_timeout_seconds: float
     asr_response_format: str
     asr_extra_body: str
     min_audio_rms: float
     llm_base_url: str
-    llm_api_key: str
+    llm_api_key: str = field(repr=False)
     llm_model: str
     llm_timeout_seconds: float
     llm_max_retries: int
@@ -158,8 +161,8 @@ class Config:
             asr_response_format=os.getenv("ASR_RESPONSE_FORMAT", "text").strip(),
             asr_extra_body=os.getenv("ASR_EXTRA_BODY", "").strip(),
             min_audio_rms=float(os.getenv("MIN_AUDIO_RMS", "0.003")),
-            llm_base_url=os.getenv("LLM_BASE_URL", ""),
-            llm_api_key=os.getenv("LLM_API_KEY", ""),
+            llm_base_url=os.getenv("LLM_BASE_URL", "").strip(),
+            llm_api_key=os.getenv("LLM_API_KEY", "").strip(),
             llm_model=os.getenv("LLM_MODEL", "gpt-4.1-mini"),
             llm_timeout_seconds=float(os.getenv("LLM_TIMEOUT_SECONDS", "12")),
             llm_max_retries=int(os.getenv("LLM_MAX_RETRIES", "0")),
@@ -185,7 +188,7 @@ class Config:
         mimo_model = os.getenv("MIMO_TEXT_MODEL", "").strip()
         if not mimo_model:
             return config
-        if (config.asr_provider not in {"mimo", "xiaomi", "xiaomi_mimo"}
+        if (config.asr_provider not in MIMO_PROVIDERS
                 or not config.asr_api_key or not config.asr_base_url or not mimo_model.startswith("mimo-")):
             raise ValueError("MIMO_TEXT_MODEL requires MiMo ASR, ASR_API_KEY and ASR_BASE_URL")
         return replace(config, llm_model=mimo_model, llm_api_key=config.asr_api_key,
@@ -295,7 +298,7 @@ def write_wav(audio: np.ndarray) -> Path:
 def transcribe(path: Path, config: Config, rms: float | None = None) -> str:
     if path.suffix.lower() == ".wav" and (rms if rms is not None else wav_rms(path)) < config.min_audio_rms:
         return ""
-    if config.asr_provider in {"mimo", "xiaomi", "xiaomi_mimo"}:
+    if config.asr_provider in MIMO_PROVIDERS:
         return transcribe_mimo(path, config)
     if config.asr_provider == "openai":
         client = make_asr_client(config)
@@ -350,9 +353,9 @@ def transcribe_mimo(path: Path, config: Config) -> str:
         extra_body=build_mimo_extra_body(config),
         timeout=config.asr_timeout_seconds,
     )
-    if not completion.choices or completion.choices[0].finish_reason == "length":
+    if not completion.choices or completion.choices[0].finish_reason not in (None, "stop"):
         raise RuntimeError("Incomplete ASR response")
-    return str(completion.choices[0].message.content or "").strip()
+    return extract_transcription_text(completion.choices[0].message.content)
 
 
 def audio_data_url(path: Path) -> str:
@@ -386,22 +389,19 @@ def transcribe_funasr(path: Path, config: Config) -> str:
     if config.asr_hotwords:
         options["hotword"] = config.asr_hotwords
     result = model.generate(input=str(path), **options)
-    if isinstance(result, list) and result:
-        text = str(result[0].get("text", ""))
-    else:
-        text = str(result or "")
-    return clean_funasr_text(text)
+    if isinstance(result, list):
+        result = result[0] if result else ""
+    return clean_funasr_text(extract_transcription_text(result))
 
 
 def extract_transcription_text(result) -> str:
+    """Do not paste provider error objects or response metadata as dictation."""
     if isinstance(result, str):
         return result.strip()
-    text = getattr(result, "text", "")
-    if text:
-        return str(text).strip()
-    if isinstance(result, dict):
-        return str(result.get("text", "")).strip()
-    return str(result or "").strip()
+    text = result.get("text") if isinstance(result, dict) else getattr(result, "text", None)
+    if not isinstance(text, str):
+        raise ValueError("ASR response has no text field")
+    return text.strip()
 
 
 def build_asr_extra_body(config: Config) -> dict:
@@ -425,10 +425,6 @@ def clean_funasr_text(text: str) -> str:
     text = re.sub(r"\b3\s*d\b", "3D", text, flags=re.IGNORECASE)
     text = re.sub(r"\ba\s*i\b", "AI", text, flags=re.IGNORECASE)
     return text
-
-
-def is_quiet_wav(path: Path, min_rms: float) -> bool:
-    return wav_rms(path) < min_rms
 
 
 def wav_rms(path: Path) -> float:
@@ -518,10 +514,7 @@ def get_funasr_model(config: Config):
 def resolve_local_asr_model(model_name: str) -> str:
     configured = os.getenv("ASR_MODEL_PATH", "").strip()
     if configured:
-        return configured
-    bundled = resource_path("models") / f"faster-whisper-{model_name}"
-    if bundled.exists():
-        return str(bundled)
+        return str(resolve_config_path(configured))
     local = app_base_dir() / "models" / f"faster-whisper-{model_name}"
     if local.exists():
         return str(local)
@@ -555,7 +548,7 @@ def read_config_text(value: str) -> str:
         return ""
     path = resolve_config_path(value)
     try:
-        return path.read_text(encoding="utf-8")
+        return path.read_text(encoding="utf-8-sig")
     except FileNotFoundError:
         return ""
 
@@ -716,11 +709,15 @@ def capture_selected_text() -> str:
     return ""
 
 
-def atomic_write(path: Path, content: str) -> None:
+def atomic_write(path: Path, content: str | bytes) -> None:
+    # Replace from the same volume so an interrupted write cannot truncate .env.
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
         name = Path(tmp.name)
     try:
-        name.write_text(content, encoding="utf-8")
+        if isinstance(content, bytes):
+            name.write_bytes(content)
+        else:
+            name.write_text(content, encoding="utf-8")
         name.replace(path)
     finally:
         name.unlink(missing_ok=True)
@@ -736,7 +733,7 @@ def save_preferences(config: Config, **changes) -> Config:
         "refine_glossary_file": "REFINE_GLOSSARY_FILE",
     }
     path = app_base_dir() / ".env"
-    content = path.read_text(encoding="utf-8") if path.exists() else ""
+    content = path.read_text(encoding="utf-8-sig") if path.exists() else ""
     for key, value in changes.items():
         name = settings[key]
         value = str(int(value)) if isinstance(value, bool) else "" if value is None else str(value)
@@ -753,10 +750,7 @@ def save_preferences(config: Config, **changes) -> Config:
 
 
 def history_path(config: Config) -> Path:
-    path = Path(config.history_file)
-    if path.is_absolute():
-        return path
-    return app_base_dir() / path
+    return resolve_config_path(config.history_file)
 
 
 def append_history_entry(config: Config, entry: dict) -> None:
@@ -766,7 +760,7 @@ def append_history_entry(config: Config, entry: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     if config.history_days and path.exists():
         cutoff = datetime.now().timestamp() - config.history_days * 86400
-        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        lines = path.read_bytes().splitlines(keepends=True)
         kept = []
         for line in lines:
             try:
@@ -776,30 +770,44 @@ def append_history_entry(config: Config, entry: dict) -> None:
                 pass  # Never prune unknown or damaged entries.
             kept.append(line)
         if len(kept) != len(lines):
-            atomic_write(path, "".join(kept))
-    with path.open("a", encoding="utf-8") as handle:
-        handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            atomic_write(path, b"".join(kept))
+    # After a crash the final line may be truncated. Never append a good record to it.
+    with path.open("a+b") as handle:
+        if handle.seek(0, os.SEEK_END):
+            handle.seek(-1, os.SEEK_END)
+            if handle.read(1) != b"\n":
+                handle.write(b"\n")
+        handle.write((json.dumps(entry, ensure_ascii=False) + "\n").encode("utf-8"))
 
 
-def read_history_entries(config: Config) -> list[dict]:
+def read_history_entries(config: Config, limit: int | None = None) -> list[dict]:
+    """Keep only the requested rows in memory and ignore damaged rows on disk."""
     path = history_path(config)
     if not path.exists():
         return []
-    entries: list[dict] = []
-    for line in path.read_text(encoding="utf-8").splitlines():
-        if not line.strip():
-            continue
-        try:
-            entry = json.loads(line)
-            if isinstance(entry, dict):
-                entries.append(entry)
-        except json.JSONDecodeError:
-            continue
-    return entries
+    entries = deque(maxlen=limit)
+    with path.open("rb") as handle:
+        for line in handle:
+            try:
+                entry = json.loads(line)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if not isinstance(entry, dict) or not isinstance(entry.get("raw"), str):
+                continue
+            if any(not isinstance(entry.get(k, ""), str)
+                   for k in ("timestamp", "refined", "mode", "selected_text")):
+                continue
+            timings = entry.get("timings")
+            if not isinstance(timings, dict) or any(
+                not isinstance(timings.get(k, 0), (float, int)) for k in ("asr", "refine")
+            ):
+                entry.pop("timings", None)
+            entries.append(entry)
+    return list(entries)
 
 
 def print_history(config: Config, limit: int) -> None:
-    entries = read_history_entries(config)[-limit:]
+    entries = read_history_entries(config, limit)
     for entry in entries:
         print(f"[{entry.get('timestamp', '')}] mode={entry.get('mode', '')}")
         print(entry.get("refined", ""))
@@ -807,7 +815,7 @@ def print_history(config: Config, limit: int) -> None:
 
 
 def retry_last_history(config: Config, mode_override: str = "") -> None:
-    entries = read_history_entries(config)
+    entries = read_history_entries(config, 1)
     if not entries:
         print("No history entries.")
         return
@@ -845,7 +853,7 @@ def retry_history(config: Config, entry: dict, mode_override: str = "") -> str:
 
 
 def print_last_diagnostics(config: Config) -> None:
-    entries = read_history_entries(config)
+    entries = read_history_entries(config, 1)
     if not entries:
         print("No history entries.")
         return
@@ -884,7 +892,7 @@ def refine_text(
     if not config.llm_api_key:
         if requires_model:
             raise RuntimeError("LLM_API_KEY required")
-        return apply_text_mappings(raw_text, parse_key_value_entries(combined_glossary(config)))
+        return local_cleanup(raw_text, config)
 
     client = make_openai_client(config)
     system_prompt = build_system_prompt(config, mode, raw_text + selected_text)
@@ -991,13 +999,15 @@ def make_openai_client(config: Config) -> OpenAI:
 
 
 def make_asr_client(config: Config) -> OpenAI:
+    # A missing ASR endpoint must not route recordings or ASR keys to the text service.
+    if not config.asr_base_url:
+        raise ValueError("Online ASR requires an explicit ASR_BASE_URL")
     api_key = config.asr_api_key
-    if not api_key and config.asr_base_url and config.asr_base_url != config.llm_base_url:
-        raise RuntimeError("ASR_BASE_URL is set; configure ASR_API_KEY for the ASR provider")
-    api_key = api_key or config.llm_api_key
+    if not api_key and config.asr_base_url.rstrip("/") == config.llm_base_url.rstrip("/"):
+        api_key = config.llm_api_key
     if not api_key:
-        raise RuntimeError("Online ASR requires ASR_API_KEY or LLM_API_KEY")
-    return shared_client(api_key, config.asr_base_url or config.llm_base_url, config.llm_max_retries)
+        raise RuntimeError("Online ASR requires ASR_API_KEY")
+    return shared_client(api_key, config.asr_base_url, config.llm_max_retries)
 
 
 def prepare_clients(config: Config) -> None:
@@ -1210,7 +1220,7 @@ def transcribe_file(path: Path, config: Config, mode_override: str = "") -> None
     )
 
 
-def record_once(seconds: float, config: Config) -> None:
+def record_once(seconds: float, config: Config, mode_override: str = "") -> None:
     target_window = get_active_window()
     recorder = Recorder()
     recorder.start(config.input_device)
@@ -1220,6 +1230,7 @@ def record_once(seconds: float, config: Config) -> None:
         process_audio(
             path,
             config,
+            mode_override=mode_override,
             active_app_title=target_window.title if target_window else "",
             target_window=target_window,
         )
@@ -1239,6 +1250,8 @@ def run_hotkey_loop(config: Config) -> None:
     commands = queue.SimpleQueue()
 
     def dispatch(action, value=None):
+        # Never wait for audio or HTTP on the global keyboard hook. Ignore new
+        # commands during delivery rather than starting a stale recording later.
         if action == "exit":
             stopped.set()
         elif not busy.is_set():
@@ -1251,7 +1264,7 @@ def run_hotkey_loop(config: Config) -> None:
 
     if config.show_overlay:
         status = create_overlay(
-            config, dispatch, preferences, lambda: read_history_entries(config)[-100:],
+            config, dispatch, preferences, lambda: read_history_entries(config, 100),
             lambda: read_config_text(config.refine_glossary_file),
             lambda text: atomic_write(resolve_config_path(config.refine_glossary_file), text),
         )
@@ -1368,14 +1381,9 @@ def app_base_dir() -> Path:
     return Path(__file__).resolve().parent
 
 
-def resource_path(relative_path: str) -> Path:
-    base = Path(getattr(sys, "_MEIPASS", app_base_dir()))
-    return base / relative_path
-
-
 def main() -> None:
     log_path = setup_logging()
-    load_dotenv(app_base_dir() / ".env")
+    load_dotenv(app_base_dir() / ".env", encoding="utf-8-sig")
     config = Config.from_env()
     logging.info(
         "config asr_provider=%s asr_model=%s asr_device=%s llm_model=%s overlay=%s preload_asr=%s",
@@ -1389,7 +1397,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=f"{APP_DISPLAY_NAME} voice input tool.")
     parser.add_argument("--once", type=float, help="Record once for N seconds, then exit.")
     parser.add_argument("--transcribe-file", type=Path, help="Transcribe an existing wav file, then exit.")
-    parser.add_argument("--mode", help="Override REFINE_MODE for this command.")
+    parser.add_argument("--mode", choices=[*MODE_INSTRUCTIONS, "translate"],
+                        help="Override mode for --once, --transcribe-file or --retry-last.")
     parser.add_argument("--history", type=int, help="Print the last N history entries, then exit.")
     parser.add_argument("--retry-last", action="store_true", help="Re-run correction for the last history entry.")
     parser.add_argument("--diagnostics-last", action="store_true", help="Print the latest history diagnostics JSON.")
@@ -1398,7 +1407,11 @@ def main() -> None:
     parser.add_argument("--self-test-startup", action="store_true", help="Load config and basic UI dependencies, then exit.")
     parser.add_argument("--self-test-ui", action="store_true", help="Draw the overlay briefly without recording.")
     args = parser.parse_args()
-    if args.history:
+    if args.mode and args.once is None and not (args.transcribe_file or args.retry_last):
+        parser.error("--mode requires --once, --transcribe-file or --retry-last")
+    if args.history is not None:
+        if args.history < 1:
+            parser.error("--history must be positive")
         print_history(config, args.history)
     elif args.retry_last:
         retry_last_history(config, args.mode or "")
@@ -1432,8 +1445,10 @@ def main() -> None:
         print("native imports self-test ok", flush=True)
     elif args.transcribe_file:
         transcribe_file(args.transcribe_file, config, mode_override=args.mode or "")
-    elif args.once:
-        record_once(args.once, config)
+    elif args.once is not None:
+        if not 0 < args.once < float("inf"):
+            parser.error("--once must be positive and finite")
+        record_once(args.once, config, args.mode or "")
     else:
         kernel = ctypes.windll.kernel32
         kernel.CreateMutexW.restype = ctypes.c_void_p

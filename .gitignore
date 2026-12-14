@@ -1,4 +1,11 @@
 .env
+.env.*
+!.env.example
+*.env
+*.env.bak
+*.wav
+*.mp3
+*.zip
 .venv/
 .venv*/
 __pycache__/

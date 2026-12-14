@@ -4,14 +4,13 @@ import argparse
 import csv
 import json
 import re
+import sys
 import time
 import wave
 from dataclasses import replace
 from pathlib import Path
 
 from dotenv import load_dotenv
-
-import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -78,7 +77,7 @@ def main() -> None:
     parser.add_argument("--json", default="")
     args = parser.parse_args()
 
-    load_dotenv(app_base_dir() / ".env")
+    load_dotenv(app_base_dir() / ".env", encoding="utf-8-sig")
     base_config = Config.from_env()
     cases = [parse_case(item) for item in args.case]
     models = [item.strip() for item in args.models.split(",") if item.strip()] or [base_config.asr_model]

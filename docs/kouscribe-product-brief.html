@@ -1467,7 +1467,7 @@
           </div>
           <ul class="hero-facts">
             <li><i data-lucide="timer"></i>旧版样例全程 8.98 秒</li>
-            <li><i data-lucide="badge-check"></i>59 项自动化测试通过</li>
+            <li><i data-lucide="badge-check"></i>听写与选区保护</li>
             <li><i data-lucide="monitor-down"></i>Windows EXE 可分发</li>
           </ul>
         </div>
@@ -1560,7 +1560,7 @@
             <p class="transcript">喂，你好。我要做一个<mark class="good">格点化</mark>的产品，就是<mark class="good">基于散点</mark>的斯通奈尔可见度，它是属于格点化的一个产品。产品<mark class="good">保存</mark>的话，可以先保存成 <mark class="good">NC 文件</mark>。</p>
           </article>
         </div>
-        <p class="benchmark-note reveal"><i data-lucide="flask-conical"></i><span>测试说明：两侧使用同一段录音。以上数据来自旧版的单次回归测试，不是 0.3.1 的速度基准。效果和耗时受麦克风、说话环境、专业术语和网络影响。</span></p>
+        <p class="benchmark-note reveal"><i data-lucide="flask-conical"></i><span>测试说明：两侧使用同一段录音。以上数据来自旧版的单次回归测试，不是当前版本的速度基准。效果和耗时受麦克风、说话环境、专业术语和网络影响。</span></p>
       </div>
     </section>
 
@@ -1700,9 +1700,9 @@
             <h3><i data-lucide="cloud-cog"></i>按配置调用云端</h3>
             <ul class="check-list">
               <li><i data-lucide="check-circle-2"></i><span>在线 ASR 模式会把本次录音发送给所配置的 ASR 服务。</span></li>
-              <li><i data-lucide="check-circle-2"></i><span>LLM 纠错会把 ASR 原文发送给所配置的文本模型服务。</span></li>
+              <li><i data-lucide="check-circle-2"></i><span>在线文字服务会收到转写、相关术语和提示；编辑选区时还会收到选中的文字。</span></li>
               <li><i data-lucide="check-circle-2"></i><span>ASR 与 LLM 可使用不同服务商、Base URL 和 Key。</span></li>
-              <li><i data-lucide="check-circle-2"></i><span>分发 zip 已自动排除 <code>.env</code>、录音、日志、历史和私人术语表。</span></li>
+              <li><i data-lucide="check-circle-2"></i><span>分享程序请使用干净的构建目录，先核对其中没有密钥、录音、历史和私人词典。</span></li>
             </ul>
           </article>
         </div>
@@ -1719,15 +1719,15 @@
           <p class="section-summary">发布前同时检查代码逻辑、Windows 运行依赖、真实模型接口、真实音频流程、隐私文件和 Git 提交内容，减少“本机能用，换电脑闪退”的问题。</p>
         </div>
         <div class="quality-gates reveal">
-          <article class="gate" data-index="01"><i data-lucide="test-tube-2"></i><h3>59 项自动化测试</h3><p>覆盖代答拦截、组合键、选区保护、超时回退、托盘、界面、术语和 MiMo 请求格式。</p></article>
+          <article class="gate" data-index="01"><i data-lucide="test-tube-2"></i><h3>自动化回归测试</h3><p>覆盖代答拦截、组合键、选区保护、超时回退、托盘、界面、术语和 MiMo 请求格式。</p></article>
           <article class="gate" data-index="02"><i data-lucide="file-check-2"></i><h3>编译检查</h3><p>确认 Python 源码无语法错误，可被正常加载。</p></article>
           <article class="gate" data-index="03"><i data-lucide="package-open"></i><h3>EXE 启动与导入</h3><p>验证打包程序和原生依赖在 Windows 下能够加载。</p></article>
           <article class="gate" data-index="04"><i data-lucide="audio-waveform"></i><h3>真实音频回归</h3><p>使用问题音频跑完整 ASR、纠错和诊断流程。</p></article>
           <article class="gate" data-index="05"><i data-lucide="shield-check"></i><h3>敏感信息扫描</h3><p>确认 Git diff 与公开 zip 不包含 Key 和私人数据。</p></article>
         </div>
         <div class="release-banner reveal">
-          <div><strong>桌面版新增语音提问、翻译与本地设置</strong><p>支持小米 MiMo Token Plan 识别，也可手动切换到本地 Whisper。</p></div>
-          <span class="release-status"><i data-lucide="git-commit-horizontal"></i>0.2.1</span>
+          <div><strong>桌面版支持语音提问、翻译与本地设置</strong><p>支持小米 MiMo Token Plan 识别，也可手动切换到本地 Whisper。</p></div>
+          <span class="release-status"><i data-lucide="git-commit-horizontal"></i>0.3.2</span>
         </div>
       </div>
     </section>
@@ -1776,7 +1776,7 @@
   </main>
 
   <footer class="footnote">
-    落纸 Luozhi 产品与技术方案说明 · 0.3.1 · 耗时示例取自旧版测试
+    落纸 Luozhi 产品与技术方案说明 · 0.3.2 · 耗时示例取自旧版测试
   </footer>
 
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>

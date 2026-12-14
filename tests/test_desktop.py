@@ -179,6 +179,50 @@ class Pipeline(unittest.TestCase):
         self.assertEqual(app.read_history_entries(self.cfg), [{"raw": "new"}])
         self.assertIn("unknown", path.read_text())
 
+    def test_malformed_history_does_not_hide_new_records(self):
+        path = app.history_path(self.cfg)
+        path.write_bytes(b'{"raw":"ok","timings":{"asr":"bad"}}\n{"raw":null}\n'
+                         b'{"raw":"ignored","refined":[]}\n{"raw":"interrupted\xff')
+        app.append_history_entry(replace(self.cfg, history_days=7), {"raw": "next"})
+        self.assertEqual(app.read_history_entries(self.cfg), [{"raw": "ok"}, {"raw": "next"}])
+        self.assertEqual(app.read_history_entries(self.cfg, 1), [{"raw": "next"}])
+        self.assertIn(b'interrupted\xff\n', path.read_bytes())
+
+    def test_empty_history_and_nonpositive_duration_do_not_start_hooks(self):
+        with patch("app.setup_logging"), patch("app.run_hotkey_loop") as hooks, patch("sys.stderr", StringIO()):
+            for args in (["--history", "0"], ["--once", "-1"], ["--once", "nan"], ["--mode", "chat"]):
+                with patch("sys.argv", ["app.py", *args]), self.assertRaises(SystemExit):
+                    app.main()
+            hooks.assert_not_called()
+
+    def test_once_forwards_mode_to_processing(self):
+        with patch("app.Recorder") as recorder, patch("app.time.sleep"), patch("app.process_audio") as process:
+            recorder.return_value.stop.return_value = self.path
+            app.record_once(2, self.cfg, "notes")
+            self.assertEqual(process.call_args.kwargs["mode_override"], "notes")
+
+    def test_bom_files_and_relative_model_path(self):
+        path = self.folder / ".env"
+        path.write_text("SAVE_AUDIO=0\n", encoding="utf-8-sig")
+        app.save_preferences(self.cfg, save_audio=True)
+        self.assertEqual(path.read_text(encoding="utf-8"), "SAVE_AUDIO=1\n")
+        glossary = self.folder / "words.txt"
+        glossary.write_text("派森=Python", encoding="utf-8-sig")
+        cfg = replace(self.cfg, refine_glossary_file=glossary.name, llm_api_key="")
+        self.assertEqual(app.refine_text("嗯，派森", cfg), "Python")
+        with patch.dict(os.environ, ASR_MODEL_PATH="models/local"):
+            self.assertEqual(app.resolve_local_asr_model("base"), str(self.folder / "models/local"))
+
+    def test_mimo_truncated_or_filtered_asr_is_not_accepted(self):
+        with patch("app.make_asr_client") as client:
+            choice = Mock()
+            choice.message.content = "partial"
+            client.return_value.chat.completions.create.return_value.choices = [choice]
+            for reason in ("length", "content_filter", "tool_calls"):
+                choice.finish_reason = reason
+                with self.assertRaisesRegex(RuntimeError, "Incomplete ASR"):
+                    app.transcribe_mimo(self.path, self.cfg)
+
     def test_preferences_preserve_secrets_and_comments(self):
         path = self.folder / ".env"
         path.write_text("# personal\nLLM_API_KEY=dummy\nSAVE_AUDIO=1\n", encoding="utf-8")
