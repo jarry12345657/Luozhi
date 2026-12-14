@@ -6,6 +6,7 @@ from cx_Freeze import Executable, setup
 
 ROOT = Path(__file__).resolve().parent
 include_files = [
+    ("ui", "ui"),
     (".env.example", ".env.example"),
     ("env.online-asr.example", "env.online-asr.example"),
     ("env.mimo-token-plan.example", "env.mimo-token-plan.example"),
@@ -37,9 +38,9 @@ build_exe_options = {
 
 
 setup(
-    name="kouscribe",
-    version="0.2.1",
-    description="KouScribe voice input tool",
+    name="Luozhi",
+    version="0.3.1",
+    description="Luozhi voice input tool",
     options={"build_exe": build_exe_options},
-    executables=[Executable("app.py", target_name="kouscribe.exe")],
+    executables=[Executable("app.py", target_name="kouscribe.exe", icon="ui/luozhi.ico")],
 )

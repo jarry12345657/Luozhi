@@ -11,6 +11,8 @@ from tkinter import ttk
 import pyperclip
 import sounddevice as sd
 
+from brand import APP_DISPLAY_NAME, APP_NAME, APP_NAME_CN, ASSETS
+
 DARK = "#192125"
 MINT = "#68ebbc"
 INK = "#182729"
@@ -55,13 +57,10 @@ class VoiceMeter:
 
 def tray_icon(open_page, exit_app):
     import pystray
-    from PIL import Image, ImageDraw
+    from PIL import Image
 
-    image = Image.new("RGBA", (64, 64))
-    draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle((1, 1, 62, 62), 16, fill=DARK)
-    for x, height in zip((12, 22, 32, 42, 52), (6, 14, 22, 11, 7)):
-        draw.rounded_rectangle((x-3, 32-height, x+3, 32+height), 3, fill=MINT)
+    with Image.open(ASSETS / "tray.png") as source:
+        image = source.copy()
     item = pystray.MenuItem
     menu = pystray.Menu(
         item("输入设置", lambda: open_page("输入"), default=True),
@@ -69,9 +68,9 @@ def tray_icon(open_page, exit_app):
         item("术语表", lambda: open_page("术语表")),
         item("快捷键", lambda: open_page("快捷键")),
         pystray.Menu.SEPARATOR,
-        item("退出口述栈", exit_app),
+        item(f"退出{APP_NAME_CN}", exit_app),
     )
-    return pystray.Icon("KouScribe", image, "口述栈 · KouScribe", menu)
+    return pystray.Icon(APP_NAME, image, APP_DISPLAY_NAME, menu)
 
 
 class StatusOverlay:
@@ -92,7 +91,8 @@ class StatusOverlay:
         self.peak = 0
         self.root = tk.Tk()
         self.root.withdraw()
-        self.root.title("KouScribe")
+        self.root.title(APP_NAME)
+        self.root.iconbitmap(default=str(ASSETS / "luozhi.ico"))
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
         self.root.attributes("-transparentcolor", "#010203")
@@ -178,7 +178,7 @@ class StatusOverlay:
                           fill=DARK, font=self.font("Segoe MDL2 Assets", -18))
         label = MESSAGES.get(self.detail, self.detail)
         if self.state == "ready":
-            label = "口述栈"
+            label = APP_NAME_CN
             shortcut = self.config.hotkey_toggle or self.config.hotkey_start
             c.create_text(261, 26, text=key_label(shortcut)[:16], fill=MINT,
                           font=self.font(FONT, -13, "bold"), anchor="e")
@@ -264,7 +264,7 @@ class StatusOverlay:
     def open_panel(self, page="输入", result=""):
         if self.panel is None:
             win = self.panel = tk.Toplevel(self.root, bg=PAPER)
-            win.title("口述栈   /   KouScribe")
+            win.title(APP_DISPLAY_NAME)
             win.geometry(f"{round(674*self.scale)}x{round(464*self.scale)}")
             win.resizable(False, False)
             win.protocol("WM_DELETE_WINDOW", self.close_panel)
@@ -272,8 +272,8 @@ class StatusOverlay:
             side = tk.Frame(win, bg=DARK, width=round(158*self.scale))
             side.pack(side="left", fill="y")
             side.pack_propagate(False)
-            tk.Label(side, text="口述栈", fg="white", bg=DARK, font=self.font(FONT, -22, "bold")).pack(anchor="w", padx=21, pady=(25, 0))
-            tk.Label(side, text="KouScribe", fg=MINT, bg=DARK, font=self.font("Segoe UI", -14)).pack(anchor="w", padx=22, pady=(0, 28))
+            tk.Label(side, text=APP_NAME_CN, fg="white", bg=DARK, font=self.font(FONT, -22, "bold")).pack(anchor="w", padx=21, pady=(25, 0))
+            tk.Label(side, text=APP_NAME, fg=MINT, bg=DARK, font=self.font("Segoe UI", -14)).pack(anchor="w", padx=22, pady=(0, 28))
             self.nav = {}
             for name in ("输入", "术语表", "历史记录", "快捷键"):
                 btn = self._button(side, name, lambda p=name: self._page(p), primary=False)

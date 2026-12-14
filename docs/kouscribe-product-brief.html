@@ -3,8 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="KouScribe（口述栈）产品效果、技术方案、部署与测试说明">
-  <title>KouScribe（口述栈）| 让说话直接变成可用文字</title>
+  <meta name="description" content="落纸 Luozhi 语音输入产品效果、技术方案、部署与测试说明">
+  <title>落纸 Luozhi | 言出有声，落纸成文。</title>
+  <link rel="icon" type="image/svg+xml" href="../ui/luozhi-small.svg">
   <style>
     :root {
       --ink: #101820;
@@ -103,15 +104,8 @@
     }
 
     .brand-mark {
-      display: grid;
       width: 34px;
       height: 34px;
-      place-items: center;
-      color: var(--ink);
-      background: var(--lime);
-      border-radius: 6px;
-      font-family: "Cascadia Code", monospace;
-      font-size: 13px;
     }
 
     .nav-links {
@@ -207,10 +201,7 @@
       align-items: center;
       margin: 0 0 18px;
       color: var(--lime);
-      font-family: "Cascadia Code", monospace;
-      font-size: 13px;
-      font-weight: 700;
-      text-transform: uppercase;
+      font: italic 20px Georgia, serif;
     }
 
     .eyebrow-dot {
@@ -1448,8 +1439,8 @@
 
   <header class="topbar">
     <a class="brand" href="#top" aria-label="返回顶部">
-      <span class="brand-mark">KS</span>
-      <span>KouScribe · 口述栈</span>
+      <img class="brand-mark" src="../ui/luozhi-small.svg" alt="">
+      <span>落纸 Luozhi</span>
     </a>
     <nav class="nav-links" aria-label="页面导航">
       <a href="#experience">产品体验</a>
@@ -1467,16 +1458,16 @@
       <div class="hero-shade" aria-hidden="true"></div>
       <div class="hero-inner">
         <div class="hero-copy reveal">
-          <p class="eyebrow"><span class="eyebrow-dot"></span>VOICE → UNDERSTANDING → ACTION</p>
-          <h1>KouScribe<br><span>口述栈</span></h1>
-          <p class="hero-lead">按一下，说出来，文字就自动进入光标位置。它不只是“听写”，还会理解口语、纠正错词、补标点、按语义分段，并适配编程术语。</p>
+          <p class="eyebrow" lang="en"><span class="eyebrow-dot"></span>Speak freely. Write beautifully.</p>
+          <h1>落纸 <span>Luozhi</span></h1>
+          <p class="hero-lead">言出有声，落纸成文。<br>按右 Alt 说出想法，再按一次，落纸会纠正错词、补上标点、按语义分段，把整理好的文字粘贴到原来的输入框。</p>
           <div class="hero-actions">
             <a class="primary-action" href="#experience"><i data-lucide="play"></i>观看完整流程</a>
             <a class="secondary-action" href="#results"><i data-lucide="bar-chart-3"></i>查看真实测试</a>
           </div>
           <ul class="hero-facts">
-            <li><i data-lucide="timer"></i>实测完整流程约 8.98 秒</li>
-            <li><i data-lucide="badge-check"></i>48 项自动化测试通过</li>
+            <li><i data-lucide="timer"></i>旧版样例全程 8.98 秒</li>
+            <li><i data-lucide="badge-check"></i>59 项自动化测试通过</li>
             <li><i data-lucide="monitor-down"></i>Windows EXE 可分发</li>
           </ul>
         </div>
@@ -1569,7 +1560,7 @@
             <p class="transcript">喂，你好。我要做一个<mark class="good">格点化</mark>的产品，就是<mark class="good">基于散点</mark>的斯通奈尔可见度，它是属于格点化的一个产品。产品<mark class="good">保存</mark>的话，可以先保存成 <mark class="good">NC 文件</mark>。</p>
           </article>
         </div>
-        <p class="benchmark-note reveal"><i data-lucide="flask-conical"></i><span>测试说明：两侧使用同一段录音。最终识别仍会受麦克风、说话环境、专业术语和服务网络影响；这里展示的是当前项目真实回归结果，不代表所有音频都固定为相同耗时。</span></p>
+        <p class="benchmark-note reveal"><i data-lucide="flask-conical"></i><span>测试说明：两侧使用同一段录音。以上数据来自旧版的单次回归测试，不是 0.3.1 的速度基准。效果和耗时受麦克风、说话环境、专业术语和网络影响。</span></p>
       </div>
     </section>
 
@@ -1580,7 +1571,7 @@
             <p class="kicker">03 / 产品能力</p>
             <h2>它不只是语音转文字</h2>
           </div>
-          <p class="section-summary">普通听写软件负责“听见”。口述栈的目标是“听懂并交付”：输出的内容尽量接近用户最终需要发送、提交或保存的版本。</p>
+          <p class="section-summary">落纸保留说话人的原意，去掉口头填充，补上标点和段落。常用编程术语可以通过个人词典固定写法。</p>
         </div>
         <div class="capability-grid">
           <article class="capability reveal"><span class="capability-icon"><i data-lucide="audio-lines"></i></span><h3>可感知的录音状态</h3><p>悬浮窗、音量条和处理状态让用户明确知道是否正在录音、是否已开始处理。</p></article>
@@ -1728,7 +1719,7 @@
           <p class="section-summary">发布前同时检查代码逻辑、Windows 运行依赖、真实模型接口、真实音频流程、隐私文件和 Git 提交内容，减少“本机能用，换电脑闪退”的问题。</p>
         </div>
         <div class="quality-gates reveal">
-          <article class="gate" data-index="01"><i data-lucide="test-tube-2"></i><h3>48 项自动化测试</h3><p>覆盖组合键、选区保护、超时回退、托盘、界面、术语和 MiMo 请求格式。</p></article>
+          <article class="gate" data-index="01"><i data-lucide="test-tube-2"></i><h3>59 项自动化测试</h3><p>覆盖代答拦截、组合键、选区保护、超时回退、托盘、界面、术语和 MiMo 请求格式。</p></article>
           <article class="gate" data-index="02"><i data-lucide="file-check-2"></i><h3>编译检查</h3><p>确认 Python 源码无语法错误，可被正常加载。</p></article>
           <article class="gate" data-index="03"><i data-lucide="package-open"></i><h3>EXE 启动与导入</h3><p>验证打包程序和原生依赖在 Windows 下能够加载。</p></article>
           <article class="gate" data-index="04"><i data-lucide="audio-waveform"></i><h3>真实音频回归</h3><p>使用问题音频跑完整 ASR、纠错和诊断流程。</p></article>
@@ -1751,7 +1742,7 @@
           <p class="section-summary">下面这些答案可以直接用于对外介绍、演示问答或产品评审。</p>
         </div>
         <div class="faq-list reveal">
-          <details open><summary>它和系统自带语音输入有什么区别？</summary><p>系统语音输入通常只负责转成文字。口述栈在识别后还会做上下文纠错、专业术语保护、标点和分段，并把结果自动放进当前光标位置。</p></details>
+          <details open><summary>说出一个问题时，落纸会替我回答吗？</summary><p>右 Alt 听写会保留问题本身。检测到代答时，落纸会改用本地清理后的识别稿。想让模型回答时，在没有选中文字的情况下按右 Alt + 空格。</p></details>
           <details><summary>它必须联网吗？</summary><p>推荐方案使用在线 MiMo ASR 和在线 LLM，因此需要联网。项目同时保留本地 faster-whisper 和 FunASR 路径，可用于离线或隐私敏感场景，但准确率、速度和电脑性能相关。</p></details>
           <details><summary>换一台 Windows 电脑能直接运行吗？</summary><p>可以使用经过验证的完整 Windows 分发目录。需要把私人 <code>.env</code> 配置放到 EXE 同目录；只复制单个 EXE 不够，因为运行依赖在同级文件夹中。</p></details>
           <details><summary>技术词还是听错怎么办？</summary><p>可以在 <code>glossary.txt</code> 中写常用词或“错词=正确词”。它既能告诉模型优先保留 Git、Python、API 等词，也能强制修复个人项目中的常见误识别。</p></details>
@@ -1764,8 +1755,8 @@
       <div class="container closing-grid">
         <div class="reveal">
           <p class="kicker">10 / 对外宣讲摘要</p>
-          <h2>让表达的速度，接近思考的速度</h2>
-          <p>KouScribe（口述栈）把语音识别、纠错、技术术语和桌面输入连在一起。按右 Alt，说出想法，再按一次右 Alt。</p>
+          <h2>言出有声，落纸成文。</h2>
+          <p>落纸 Luozhi 把语音识别、纠错、技术术语和桌面输入连在一起。按右 Alt，说出想法，再按一次右 Alt。</p>
           <div class="hero-actions">
             <a class="primary-action" href="#experience"><i data-lucide="rotate-ccw"></i>回看产品演示</a>
             <a class="secondary-action" href="#architecture"><i data-lucide="network"></i>查看技术方案</a>
@@ -1785,7 +1776,7 @@
   </main>
 
   <footer class="footnote">
-    KouScribe（口述栈）产品与技术方案说明 · 数据基于当前项目真实回归测试 · 页面生成日期：2026-06-04
+    落纸 Luozhi 产品与技术方案说明 · 0.3.1 · 耗时示例取自旧版测试
   </footer>
 
   <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>

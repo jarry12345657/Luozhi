@@ -278,6 +278,89 @@ class Pipeline(unittest.TestCase):
         self.assertNotIn("吉特", prompt)
         self.assertNotIn("其他词", prompt)
 
+    def test_dictation_is_data_not_a_conversation(self):
+        cfg = replace(self.cfg, llm_model="mimo-v2.6-flash")
+        with patch("app.make_openai_client") as make:
+            choice = Mock(finish_reason="stop")
+            create = make.return_value.chat.completions.create
+            create.return_value.choices = [choice]
+            raw = "嗯，你帮我看一下这个方案，保留青简这个名字。"
+            choice.message.content = "可以，我先给你做个方案，名字我再想。"
+            self.assertEqual(app.refine_text(raw, cfg, mode_override="auto"), raw[2:])
+            messages = create.call_args.kwargs["messages"]
+            self.assertIn("校对", messages[0]["content"])
+            self.assertTrue(messages[1]["content"].endswith('"' + raw + '"'))
+            self.assertEqual(app.refine_text(raw, cfg, mode_override="ask"), choice.message.content)
+            self.assertEqual(create.call_args.kwargs["messages"][1]["content"], raw)
+
+    def test_detect_new_speaker_without_rejecting_the_original_speaker(self):
+        self.assertTrue(app.looks_like_reply("帮我看一下报错", "好的，我来检查。"))
+        self.assertTrue(app.looks_like_reply("为什么打不开？", "原因是连接超时。"))
+        self.assertFalse(app.looks_like_reply("嗯，我先检查接口。", "我先检查接口。"))
+        self.assertFalse(app.looks_like_reply("你看一下这个行不行？", "你看看这个可以吗？"))
+        self.assertFalse(app.looks_like_reply("好的，我会尽快处理。", "好的，我会尽快处理。"))
+
+    def test_silent_replies_and_appended_answers_are_not_dictation(self):
+        cases = [
+            ("你帮我把页面改一下", "好，页面我来改，先看当前代码结构。"),
+            ("麻烦你调整一下按钮，你觉得可以吗？", "我看了你的页面，按钮可以用蓝色，怎么样？"),
+            ("帮忙找找图标的设计方案", "建议使用圆形图标，保持简洁。"),
+            ("请检查一下接口", "接口已检查，运行正常。"),
+            ("能不能帮忙优化一下输入框", "可以，使用圆角和阴影。"),
+            ("请设计一个图标，页面保持不变。", "请设计一个图标，页面保持不变。下面是三种方案。"),
+            ("你觉得现有的列表布局合适吗？", "你觉得现有列表布局合适吗？整体布局确实比较拥挤。"),
+            ("为什么加载失败？", "为什么加载失败？网络超时。"),
+            ("需要保留原标题和图标，其他按钮也不要动。", "所有设计稿均已提交。"),
+        ]
+        for raw, response in cases:
+            with self.subTest(raw=raw):
+                self.assertTrue(app.looks_like_reply(raw, response))
+
+    def test_safe_formatting_keeps_the_speakers_own_words(self):
+        cases = [
+            ("嗯，接口已检查，我来处理剩下的问题。", "接口已检查，我来处理剩下的问题。"),
+            ("呃，你帮我看下这个页面，能不能再调整一下呀", "你帮我看一下这个页面，还能调整吗？"),
+            ("请检查git分支然后运行python脚本", "请检查 Git 分支，然后运行 Python 脚本。"),
+            ("我觉得现有的界面很漂亮。另外还需要一套图标。", "我觉得现有界面很漂亮。\n\n另外，还需要一套图标。"),
+        ]
+        for raw, result in cases:
+            with self.subTest(raw=raw):
+                self.assertFalse(app.looks_like_reply(raw, result))
+
+    def test_rejected_reply_never_reaches_paste_or_history(self):
+        cfg = replace(self.cfg, refine_glossary="派森=Python", save_history=True)
+        self.asr.return_value = "嗯，帮忙检查派森脚本，能不能加个参数"
+        expected = "帮忙检查Python脚本，能不能加个参数"
+        with patch("app.make_openai_client") as make:
+            choice = Mock(finish_reason="stop")
+            choice.message.content = "脚本已检查，参数我来加。"
+            create = make.return_value.chat.completions.create
+            create.return_value.choices = [choice]
+            app.process_audio(self.path, cfg, self.status, mode_override="code")
+            create.assert_called_once()
+            self.assertIn("当前模式：prompt", create.call_args.kwargs["messages"][0]["content"])
+        self.emit.assert_called_once_with(expected, cfg, None)
+        entry, = app.read_history_entries(cfg)
+        self.assertEqual(entry["raw"], self.asr.return_value)
+        self.assertEqual(entry["refined"], expected)
+
+    def test_code_profile_does_not_execute_an_ordinary_request(self):
+        raw = "你帮我看一下这个函数怎么改？"
+        with patch("app.make_openai_client") as make:
+            choice = Mock(finish_reason="stop")
+            choice.message.content = "我会先改这个函数。"
+            create = make.return_value.chat.completions.create
+            create.return_value.choices = [choice]
+            self.assertEqual(app.refine_text(raw, self.cfg, mode_override="code"), raw)
+            self.assertIn("当前模式：prompt", create.call_args.kwargs["messages"][0]["content"])
+
+    def test_paste_preference_preserves_the_rest(self):
+        path = self.folder / ".env"
+        path.write_text("PASTE_AFTER_REFINE=1\nSAVE_HISTORY=1\n", encoding="utf-8")
+        cfg = app.save_preferences(self.cfg, paste_after_refine=False)
+        self.assertFalse(cfg.paste_after_refine)
+        self.assertEqual(path.read_text(), "PASTE_AFTER_REFINE=0\nSAVE_HISTORY=1\n")
+
     def test_native_window_identity_ignores_title(self):
         self.assertEqual(app.Win32Window(100, "a"), app.Win32Window(100, "b"))
         self.assertNotEqual(app.Win32Window(100, "a"), app.Win32Window(101, "a"))

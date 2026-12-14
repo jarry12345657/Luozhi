@@ -80,10 +80,10 @@ class FeatureConfigTests(unittest.TestCase):
             self.assertEqual(apply_text_mappings("恩西文件", mappings), "NC文件")
 
     def test_branding_constants(self) -> None:
-        self.assertEqual(APP_NAME, "KouScribe")
-        self.assertEqual(APP_NAME_CN, "口述栈")
+        self.assertEqual(APP_NAME, "Luozhi")
+        self.assertEqual(APP_NAME_CN, "落纸")
         self.assertEqual(APP_SLUG, "kouscribe")
-        self.assertIn("KouScribe", APP_DISPLAY_NAME)
+        self.assertIn("Luozhi", APP_DISPLAY_NAME)
 
     def test_online_asr_config(self) -> None:
         os.environ["ASR_PROVIDER"] = "openai"

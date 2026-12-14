@@ -1,10 +1,10 @@
 @echo off
 cd /d "%~dp0"
-echo Starting KouScribe...
+echo Starting Luozhi...
 echo.
 kouscribe.exe
 echo.
-echo KouScribe exited with code %ERRORLEVEL%.
+echo Luozhi exited with code %ERRORLEVEL%.
 echo.
 if exist kouscribe.log (
   echo ===== kouscribe.log =====

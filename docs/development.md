@@ -1,4 +1,4 @@
-# KouScribe Development Notes
+# 落纸 Luozhi Development Notes
 
 ## Architecture
 
@@ -8,9 +8,19 @@
 - `Recorder` captures 16 kHz mono wav audio.
 - `transcribe()` routes to local faster-whisper, FunASR, or OpenAI-compatible ASR.
 - `refine_text()` applies snippets, mode prompts, glossary rules, and LLM correction.
+- For ordinary dictation, `looks_like_reply()` compares mapped text with local cleanup before delivery. New commitments, lost requests, added answers or excessive changes trigger a local fallback, not a second network call. Explicit questions, selection editing, translation and code generation have separate output contracts. Use synthetic cases in `tests/test_desktop.py`, never personal recordings or logs.
 - `process_audio()` records timing, emits text, saves diagnostics, and appends history.
 - `shortcuts.py` handles right Alt chords; `run_hotkey_loop()` serializes recording, editing, translation and retry.
-- `desktop_ui.py` owns Tk and renders queued state on the main thread. See [desktop 0.2](desktop-0.2.md).
+- `qt_ui.py` connects the main-thread Qt Quick windows in `ui/` to the recorder and pipeline through queued events. The shared meter, tray and optional Tk fallback live in `desktop_ui.py`. Select Tk with `KOUSCRIBE_UI=tk`. Icons in `ui/icons/` are from Lucide, with the license alongside.
+- `brand.py` contains the display names and resolves packaged assets. The panel uses `ui/luozhi.svg`; small Windows icons and `tray.png` use the high-contrast `ui/luozhi-small.svg` variant. The multi-size `ui/luozhi.ico` is also embedded in the executable.
+- Run `python preview_ui.py` for a standalone mock-data preview. To render all states on Windows without opening live windows use the commands below. The design name is not used for the install path, mutex, log names or credentials.
+
+```powershell
+$env:QT_QPA_PLATFORM = 'offscreen'
+$env:QT_QUICK_BACKEND = 'software'
+python preview_ui.py --render artifacts/luozhi
+Remove-Item Env:QT_QPA_PLATFORM,Env:QT_QUICK_BACKEND
+```
 
 ## Configuration Files
 
