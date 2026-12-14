@@ -29,6 +29,7 @@ build_exe_options = {
         "openai",
         "pyautogui",
         "pyperclip",
+        "pystray",
         "dotenv",
     ],
     "excludes": ["test", "unittest"],
@@ -37,7 +38,7 @@ build_exe_options = {
 
 setup(
     name="kouscribe",
-    version="0.2.0",
+    version="0.2.1",
     description="KouScribe voice input tool",
     options={"build_exe": build_exe_options},
     executables=[Executable("app.py", target_name="kouscribe.exe")],

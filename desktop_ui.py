@@ -3,6 +3,7 @@
 import ctypes
 import math
 import queue
+import threading
 import time
 import tkinter as tk
 from tkinter import ttk
@@ -34,6 +35,45 @@ def key_label(key):
     return key.title().replace("Right ", "右 ").replace("Space", "空格").replace("+", " + ") or "未启用"
 
 
+class VoiceMeter:
+    """Follow background noise slowly, but show changes in speech immediately."""
+
+    def __init__(self):
+        self.floor = None
+        self.peak = 0.012
+        self.level = 0.0
+
+    def sample(self, rms):
+        if self.floor is None:
+            self.floor = min(rms, 0.025)
+        self.floor += (rms - self.floor) * (0.36 if rms < self.floor else 0.025)
+        self.peak = max(rms, self.peak * 0.965, self.floor + 0.009)
+        signal = max(0.0, rms - self.floor - 0.001) / (self.peak - self.floor)
+        self.level = max(signal ** 0.75, self.level * 0.70)
+        return self.level
+
+
+def tray_icon(open_page, exit_app):
+    import pystray
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGBA", (64, 64))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((1, 1, 62, 62), 16, fill=DARK)
+    for x, height in zip((12, 22, 32, 42, 52), (6, 14, 22, 11, 7)):
+        draw.rounded_rectangle((x-3, 32-height, x+3, 32+height), 3, fill=MINT)
+    item = pystray.MenuItem
+    menu = pystray.Menu(
+        item("输入设置", lambda: open_page("输入"), default=True),
+        item("历史记录", lambda: open_page("历史记录")),
+        item("术语表", lambda: open_page("术语表")),
+        item("快捷键", lambda: open_page("快捷键")),
+        pystray.Menu.SEPARATOR,
+        item("退出口述栈", exit_app),
+    )
+    return pystray.Icon("KouScribe", image, "口述栈 · KouScribe", menu)
+
+
 class StatusOverlay:
     def __init__(self, config, dispatch, preferences, history, glossary, save_glossary):
         self.config = config
@@ -47,6 +87,7 @@ class StatusOverlay:
         self.detail = ""
         self.since = 0
         self.levels = [0.0] * 25
+        self.voice = VoiceMeter()
         self.panel = self.mic = None
         self.peak = 0
         self.root = tk.Tk()
@@ -66,13 +107,24 @@ class StatusOverlay:
         self.bar.bind("<ButtonRelease-1>", self._release)
         self.bar.bind("<Button-3>", lambda _: self.open_panel())
         self.bar.bind("<Motion>", self._hover)
-        self._draw()
+        self.visible = False
+        self.root.attributes("-alpha", 0)
         self.root.deiconify()
         self.root.update_idletasks()
         # WS_EX_NOACTIVATE keeps microphone clicks from moving the caret.
         user = ctypes.windll.user32
-        hwnd = user.GetParent(self.root.winfo_id())
-        user.SetWindowLongW(hwnd, -20, user.GetWindowLongW(hwnd, -20) | 0x08000000)
+        user.GetParent.restype = ctypes.c_void_p
+        self.hwnd = ctypes.c_void_p(user.GetParent(self.root.winfo_id()))
+        user.SetWindowLongW(self.hwnd, -20, user.GetWindowLongW(self.hwnd, -20) | 0x08000000)
+        user.ShowWindow(self.hwnd, 0)
+        self.root.attributes("-alpha", 1)
+
+    def _visibility(self):
+        visible = self.state != "ready"
+        if visible != self.visible:
+            # SW_SHOWNOACTIVATE prevents the floating bar taking keyboard focus.
+            ctypes.windll.user32.ShowWindow(self.hwnd, 4 if visible else 0)
+            self.visible = visible
 
     def _press(self, event):
         self.drag = event.x, event.y
@@ -154,6 +206,15 @@ class StatusOverlay:
                 c.itemconfigure(item, width=float(c.itemcget(item, "width")) * self.scale)
 
     def run_until(self, stopped):
+        tray = tray_icon(lambda page: self.updates.put(("panel", page)), stopped.set)
+        ready = threading.Event()
+
+        def setup(icon):
+            icon.visible = True
+            ready.set()
+
+        tray.run_detached(setup)
+
         def tick():
             if stopped.is_set():
                 self.close_panel()
@@ -169,19 +230,30 @@ class StatusOverlay:
                     if self.state == "recording":
                         self.stop_meter()
                         self.levels = [0.0] * 25
+                        self.voice = VoiceMeter()
                 elif kind == "level":
-                    self.levels = self.levels[1:] + [value]
+                    self.levels = self.levels[1:] + [self.voice.sample(value)]
+                elif kind == "panel":
+                    self.open_panel(value)
                 else:
                     self.open_panel("结果", value)
                 dirty = True
-            if self.state in ("done", "error") and time.monotonic() - self.since > 3:
+            if self.state in ("done", "error") and time.monotonic() - self.since > (3 if self.state == "error" else 0.9):
                 self.state, dirty = "ready", True
             if dirty:
-                self._draw()
-            self.root.after(40 if dirty else 80, tick)
+                if self.state != "ready":
+                    self._draw()
+                self._visibility()
+            self.root.after(33 if dirty else 55, tick)
 
-        tick()
-        self.root.mainloop()
+        try:
+            tick()
+            self.root.mainloop()
+        finally:
+            ready.wait(2)
+            tray.stop()
+        if not ready.is_set():
+            raise RuntimeError("Tray initialization failed")
 
     def close_panel(self):
         self.stop_meter()

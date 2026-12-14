@@ -1,4 +1,6 @@
 import os
+import threading
+import time
 import tempfile
 import unittest
 from contextlib import ExitStack, redirect_stdout
@@ -10,6 +12,7 @@ from unittest.mock import Mock, patch
 
 import app
 import shortcuts
+from desktop_ui import VoiceMeter, tray_icon
 
 
 class Shortcuts(unittest.TestCase):
@@ -220,3 +223,98 @@ class Pipeline(unittest.TestCase):
             finally:
                 ui.close_panel()
                 ui.root.destroy()
+
+    def test_mimo_text_opt_in_reuses_only_mimo_endpoint(self):
+        os.environ["MIMO_TEXT_MODEL"] = "mimo-v2.6-flash"
+        with self.assertRaises(ValueError):
+            app.Config.from_env()
+        os.environ.update(ASR_PROVIDER="mimo", ASR_API_KEY="dummy", ASR_BASE_URL="https://example.org/v1")
+        cfg = app.Config.from_env()
+        self.assertEqual(cfg.llm_api_key, cfg.asr_api_key)
+        self.assertEqual(cfg.llm_base_url, cfg.asr_base_url)
+        self.assertEqual(cfg.llm_model, "mimo-v2.6-flash")
+        self.assertIs(app.make_asr_client(cfg), app.make_openai_client(cfg))
+        with patch("app.make_openai_client") as make:
+            option = Mock(finish_reason="stop")
+            option.message.content = "完成"
+            create = make.return_value.chat.completions.create
+            create.return_value.choices = [option]
+            app.refine_text("测试", cfg)
+            self.assertEqual(create.call_args.kwargs["extra_body"], {"thinking": {"type": "disabled"}})
+
+    def test_local_fallback_stays_single_even_when_cloud_finishes_late(self):
+        release, completed = threading.Event(), threading.Event()
+
+        def slow(*args):
+            release.wait(1)
+            completed.set()
+            return "delayed result"
+
+        cfg = replace(self.cfg, dictation_budget=0.05, refine_glossary="派森=Python")
+        self.asr.return_value = "嗯，派森。最后一步。"
+        with patch("app.refine_text", side_effect=slow):
+            start = time.monotonic()
+            app.process_audio(self.path, cfg, self.status)
+            elapsed = time.monotonic() - start
+            release.set()
+            self.assertTrue(completed.wait(1))
+        self.assertLess(elapsed, 0.9)
+        self.emit.assert_called_once_with("Python。\n\n最后一步。", cfg, None)
+        entry = app.read_history_entries(cfg)[0]
+        self.assertEqual(entry["error"], "TimeoutError")
+        self.assertEqual(entry["delivery"], "Paste sent to original window")
+
+    def test_zero_budget_skips_llm_except_for_special_modes(self):
+        cfg = replace(self.cfg, dictation_budget=0.0)
+        with patch("app.refine_text", return_value="answer") as cloud:
+            self.assertEqual(app.interactive_refine("text", cfg, "", "auto", ""), "text")
+            cloud.assert_not_called()
+            self.assertEqual(app.interactive_refine("text", cfg, "", "ask", ""), "answer")
+
+    def test_only_relevant_mappings_in_prompt(self):
+        cfg = replace(self.cfg, refine_glossary="派森=Python;吉特=Git;其他词")
+        prompt = app.build_system_prompt(cfg, "auto", "派森")
+        self.assertIn("派森=Python", prompt)
+        self.assertNotIn("吉特", prompt)
+        self.assertNotIn("其他词", prompt)
+
+    def test_native_window_identity_ignores_title(self):
+        self.assertEqual(app.Win32Window(100, "a"), app.Win32Window(100, "b"))
+        self.assertNotEqual(app.Win32Window(100, "a"), app.Win32Window(101, "a"))
+
+    def test_dynamic_meter_for_high_background_and_silence(self):
+        meter = VoiceMeter()
+        for _ in range(100):
+            quiet = meter.sample(0.045)
+        loud = meter.sample(0.09)
+        self.assertLess(quiet, 0.2)
+        self.assertGreater(loud, 0.8)
+        for _ in range(20):
+            quiet = meter.sample(0)
+        self.assertLess(quiet, 0.01)
+
+    def test_tray_actions(self):
+        open_page, exit_app = Mock(), Mock()
+        icon = tray_icon(open_page, exit_app)
+        icon.menu.items[1](icon)
+        open_page.assert_called_once_with("历史记录")
+        icon.menu.items[-1](icon)
+        exit_app.assert_called_once()
+
+    def test_overlay_visibility_and_nonactivation(self):
+        ui = app.StatusOverlay(self.cfg, Mock(), Mock(), lambda: [], lambda: "", Mock())
+        user = app.ctypes.windll.user32
+        try:
+            ui.root.update()
+            self.assertFalse(user.IsWindowVisible(ui.hwnd))
+            before = user.GetForegroundWindow()
+            for state in ("recording", "processing", "done", "ready"):
+                ui.state = state
+                ui.since = time.monotonic()
+                ui._draw()
+                ui._visibility()
+                ui.root.update()
+                self.assertEqual(bool(user.IsWindowVisible(ui.hwnd)), state != "ready")
+                self.assertEqual(user.GetForegroundWindow(), before)
+        finally:
+            ui.root.destroy()

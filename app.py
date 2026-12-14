@@ -15,12 +15,12 @@ import tempfile
 import threading
 import time
 import wave
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import Callable
 
-import keyboard
+import httpx
 import numpy as np
 import pyautogui
 import pyperclip
@@ -31,9 +31,6 @@ from openai import DefaultHttpxClient
 
 import shortcuts
 from desktop_ui import StatusOverlay
-
-if TYPE_CHECKING:
-    from pygetwindow import Win32Window
 
 
 SAMPLE_RATE = 16000
@@ -116,6 +113,7 @@ class Config:
     llm_timeout_seconds: float
     llm_max_retries: int
     llm_reasoning_effort: str
+    dictation_budget: float
     refine_mode: str
     refine_extra_instruction: str
     refine_glossary: str
@@ -135,7 +133,7 @@ class Config:
 
     @classmethod
     def from_env(cls) -> "Config":
-        return cls(
+        config = cls(
             hotkey_start=os.getenv("HOTKEY_START", ""),
             hotkey_stop=os.getenv("HOTKEY_STOP", ""),
             hotkey_toggle=os.getenv("HOTKEY_TOGGLE", "right alt"),
@@ -167,6 +165,7 @@ class Config:
             llm_timeout_seconds=float(os.getenv("LLM_TIMEOUT_SECONDS", "12")),
             llm_max_retries=int(os.getenv("LLM_MAX_RETRIES", "0")),
             llm_reasoning_effort=os.getenv("LLM_REASONING_EFFORT", "").strip(),
+            dictation_budget=max(0.0, float(os.getenv("DICTATION_BUDGET_SECONDS", "3"))),
             refine_mode=os.getenv("REFINE_MODE", "auto").strip().lower(),
             refine_extra_instruction=os.getenv("REFINE_EXTRA_INSTRUCTION", "").strip(),
             refine_glossary=os.getenv("REFINE_GLOSSARY", "").strip(),
@@ -184,6 +183,14 @@ class Config:
             save_audio=env_flag("SAVE_AUDIO", "0"),
             save_audio_dir=os.getenv("SAVE_AUDIO_DIR", "recordings"),
         )
+        mimo_model = os.getenv("MIMO_TEXT_MODEL", "").strip()
+        if not mimo_model:
+            return config
+        if (config.asr_provider not in {"mimo", "xiaomi", "xiaomi_mimo"}
+                or not config.asr_api_key or not config.asr_base_url or not mimo_model.startswith("mimo-")):
+            raise ValueError("MIMO_TEXT_MODEL requires MiMo ASR, ASR_API_KEY and ASR_BASE_URL")
+        return replace(config, llm_model=mimo_model, llm_api_key=config.asr_api_key,
+                       llm_base_url=config.asr_base_url, llm_reasoning_effort="none")
 
 
 class NullStatus:
@@ -217,6 +224,7 @@ class Recorder:
         if self.is_recording:
             return
         self._frames.clear()
+        self._last_level_at = 0.0
         self._recording.set()
 
         def callback(indata, frames, time_info, status) -> None:
@@ -224,10 +232,10 @@ class Recorder:
                 print(f"[audio] {status}")
             if self._recording.is_set():
                 self._frames.append(indata.copy())
-                now = time.time()
-                if now - self._last_level_at >= 0.05:
-                    rms = float(np.sqrt(np.mean(indata * indata)))
-                    self._status.set_level(min(1.0, rms * 35))
+                now = time.monotonic()
+                if now - self._last_level_at >= 0.025:
+                    centered = indata - indata.mean()
+                    self._status.set_level(float(np.sqrt(np.mean(centered * centered))))
                     self._last_level_at = now
 
         try:
@@ -607,11 +615,22 @@ def find_snippet(raw_text: str, config: Config) -> str | None:
     return None
 
 
+@dataclass(frozen=True)
+class Win32Window:
+    handle: int
+    title: str = field(compare=False)
+
+
 def get_active_window() -> Win32Window | None:
-    try:
-        return pyautogui.getActiveWindow()
-    except Exception:
+    # No dependency on PyAutoGUI's optional getActiveWindow import or window geometry.
+    user = ctypes.windll.user32
+    user.GetForegroundWindow.restype = ctypes.c_void_p
+    hwnd = user.GetForegroundWindow()
+    if not hwnd:
         return None
+    title = ctypes.create_unicode_buffer(1024)
+    user.GetWindowTextW(ctypes.c_void_p(hwnd), title, len(title))
+    return Win32Window(hwnd, title.value)
 
 
 def get_active_window_title() -> str:
@@ -633,20 +652,38 @@ def resolve_refine_mode(config: Config, active_app_title: str = "", mode_overrid
     return configured
 
 
-def build_system_prompt(config: Config, mode: str) -> str:
+def relevant_terms(glossary: str, text: str) -> str:
+    if not text:
+        return glossary
+    source = text.casefold()
+    terms = []
+    for term in split_config_entries(glossary):
+        if any(part.strip() and part.strip().casefold() in source for part in term.split("=", 1)):
+            terms.append(term)
+    return "；".join(terms)
+
+
+def build_system_prompt(config: Config, mode: str, text: str = "") -> str:
     instruction = MODE_INSTRUCTIONS.get(mode, MODE_INSTRUCTIONS["auto"])
-    if mode == "translate":
+    if mode == "auto" and config.llm_model.startswith("mimo-"):
+        instruction = (
+            "只输出校正后的口述原文。去掉嗯、呃、重复和口头填充词，改口时以最后一次为准。"
+            "修正错别字、技术词和标点，按话题分段。保持原意及人称，不回答、不执行、不总结，不加标题或前缀。"
+        )
+    elif mode == "translate":
         instruction = f"将口述内容翻译为{config.translate_target}，只输出译文，保留技术标识符。"
-    if mode in {"auto", "code"}:
+    elif mode in {"auto", "code"}:
         instruction += "口述定义函数、参数、返回、打印等代码结构时直接生成可运行代码，未指定语言用 Python。"
-    if mode not in {"ask", "edit", "translate", "translate_en", "code"}:
+    if mode not in {"ask", "edit", "translate", "translate_en", "code"} and not (
+        mode == "auto" and config.llm_model.startswith("mimo-")
+    ):
         instruction += (
             "仅整理口述内容，不代答或执行要求。修正同音错词、标点和中英文间距；"
             "去口头填充和无意重复，自我纠正保留最终意图。按语义分段，保留数字、否定和标识符。"
-            "需求描述保留为文字，代码按结构换行并缩进四格。"
+            "需求描述保留为纯文本原话，不加标题、总结或答复。代码按结构换行并缩进四格。"
         )
     system_prompt = f"当前模式：{mode}。{instruction}不加前言或代码围栏。"
-    glossary = combined_glossary(config)
+    glossary = relevant_terms(combined_glossary(config), text)
     if glossary and mode not in {"translate", "translate_en", "ask", "code"}:
         system_prompt += f" 术语（错词=正词，近音结合语境）：{glossary}"
     if config.refine_extra_instruction:
@@ -844,15 +881,22 @@ def refine_text(
         return apply_text_mappings(raw_text, parse_key_value_entries(combined_glossary(config)))
 
     client = make_openai_client(config)
-    system_prompt = build_system_prompt(config, mode)
+    system_prompt = build_system_prompt(config, mode, raw_text + selected_text)
     if selected_text:
         user_prompt = f"选中文本：\n{selected_text}\n\n语音指令：\n{raw_text}"
+    elif mode in {"translate", "translate_en"}:
+        target = config.translate_target if mode == "translate" else "英语"
+        user_prompt = f"请翻译以下文本，目标语言：{target}。仅返回译文。\n{raw_text}"
     elif mode == "code" and explicit_code:
         user_prompt = f"输出以下口述的源代码：\n{raw_text}"
+    elif config.llm_model.startswith("mimo-"):
+        user_prompt = raw_text
     else:
         user_prompt = f"原始转写：\n{raw_text}"
     options = {}
-    if config.llm_reasoning_effort and not requires_model:
+    if config.llm_model.startswith("mimo-") and config.llm_reasoning_effort == "none":
+        options["thinking"] = {"type": "disabled"}
+    elif config.llm_reasoning_effort and not requires_model:
         options["reasoning_effort"] = config.llm_reasoning_effort
     response = client.chat.completions.create(
         model=config.llm_model,
@@ -888,17 +932,19 @@ def split_edit_response(text: str) -> tuple[bool, str]:
 
 
 @lru_cache(maxsize=4)
-def shared_client(api_key: str, base_url: str, timeout: float, retries: int) -> OpenAI:
+def shared_client(api_key: str, base_url: str, retries: int) -> OpenAI:
     return OpenAI(
         api_key=api_key,
         base_url=base_url or None,
-        http_client=DefaultHttpxClient(trust_env=False, timeout=timeout),
+        http_client=DefaultHttpxClient(
+            trust_env=False, limits=httpx.Limits(max_connections=6, max_keepalive_connections=3, keepalive_expiry=90),
+        ),
         max_retries=retries,
     )
 
 
 def make_openai_client(config: Config) -> OpenAI:
-    return shared_client(config.llm_api_key, config.llm_base_url, config.llm_timeout_seconds, config.llm_max_retries)
+    return shared_client(config.llm_api_key, config.llm_base_url, config.llm_max_retries)
 
 
 def make_asr_client(config: Config) -> OpenAI:
@@ -908,8 +954,60 @@ def make_asr_client(config: Config) -> OpenAI:
     api_key = api_key or config.llm_api_key
     if not api_key:
         raise RuntimeError("Online ASR requires ASR_API_KEY or LLM_API_KEY")
-    return shared_client(api_key, config.asr_base_url or config.llm_base_url,
-                         config.asr_timeout_seconds, config.llm_max_retries)
+    return shared_client(api_key, config.asr_base_url or config.llm_base_url, config.llm_max_retries)
+
+
+def prepare_clients(config: Config) -> None:
+    """Resolve lazy SDK imports without sending data or consuming API quota."""
+    try:
+        if config.asr_provider not in {"local", "funasr"}:
+            client = make_asr_client(config)
+            if config.asr_provider == "openai":
+                _ = client.audio.transcriptions
+            else:
+                _ = client.chat.completions
+        if config.llm_api_key:
+            _ = make_openai_client(config).chat.completions
+    except Exception as exc:
+        logging.warning("Client preparation skipped: %s", type(exc).__name__)
+
+
+def local_cleanup(raw: str, config: Config) -> str:
+    text = apply_text_mappings(raw, parse_key_value_entries(combined_glossary(config)))
+    text = re.sub(r"(^|[。！？；，、\s])(?:嗯+|呃+)[，、\s]+", r"\1", text)
+    text = re.sub(r"([。！？])(?=另外|其次|然后还有|最后|第[一二三四五六七八九]点)", r"\1\n\n", text)
+    return text.strip() or raw
+
+
+def within_budget(seconds: float, operation: Callable[[], str]) -> str:
+    # HTTP timeouts apply per network operation. Only this caller can deliver
+    # the result, so a slow reply cannot paste twice or overwrite later input.
+    result = queue.SimpleQueue()
+
+    def run():
+        try:
+            result.put(operation())
+        except Exception as exc:
+            result.put(exc)
+
+    threading.Thread(target=run, daemon=True).start()
+    try:
+        value = result.get(timeout=seconds)
+    except queue.Empty:
+        raise TimeoutError("Dictation budget exceeded") from None
+    if isinstance(value, Exception):
+        raise value
+    return value
+
+
+def interactive_refine(raw: str, config: Config, selection: str, mode: str, title: str) -> str:
+    if selection or mode in {"edit", "ask", "translate", "translate_en"} or not config.refine_fallback_to_raw:
+        return refine_text(raw, config, selection, mode, title)
+    if not config.dictation_budget or not config.llm_api_key:
+        return find_snippet(raw, config) or local_cleanup(raw, config)
+    budget = min(config.dictation_budget, config.llm_timeout_seconds)
+    fast = replace(config, llm_timeout_seconds=budget, llm_max_retries=0)
+    return within_budget(budget, lambda: refine_text(raw, fast, selection, mode, title))
 
 
 def emit_text(text: str, config: Config, target_window: Win32Window | None = None) -> str:
@@ -950,6 +1048,7 @@ def process_audio(
     total_start = time.perf_counter()
     rms = 0.0
     raw = refined = failure = ""
+    delivery = ""
     timings: dict[str, float] = {}
     mode = resolve_refine_mode(config, active_app_title, mode_override)
     stage = "识别"
@@ -968,7 +1067,7 @@ def process_audio(
         start = time.perf_counter()
         preview = mode == "ask"
         try:
-            refined = refine_text(raw, config, selected_text, mode, active_app_title)
+            refined = interactive_refine(raw, config, selected_text, mode, active_app_title)
             if mode == "edit":
                 edit, refined = split_edit_response(refined)
                 preview = not edit or not selected_text
@@ -976,7 +1075,7 @@ def process_audio(
             if selected_text or mode in {"edit", "ask", "translate", "translate_en"} or not config.refine_fallback_to_raw:
                 raise
             failure = type(exc).__name__
-            refined = apply_text_mappings(raw, parse_key_value_entries(combined_glossary(config)))
+            refined = local_cleanup(raw, config)
         timings["refine"] = time.perf_counter() - start
         stage = "输出"
         start = time.perf_counter()
@@ -989,9 +1088,9 @@ def process_audio(
         else:
             delivery = emit_text(refined, config, target_window)
         timings["paste"] = time.perf_counter() - start
-        if failure:
-            delivery = "纠错失败 · " + ("已发送原文" if delivery.startswith("Paste") else "已留原文")
-        status.set_state("done", delivery)
+        status.set_state("done", delivery if not failure else "本地整理 · " + (
+            "已发送粘贴" if delivery.startswith("Paste") else
+            "已复制" if "copied" in delivery.lower() else "未粘贴"))
     except Exception as exc:
         failure = type(exc).__name__
         logging.warning("Pipeline %s: %s", stage, failure)
@@ -1015,6 +1114,7 @@ def process_audio(
                     "mode": mode, "active_app_title": active_app_title, "selected_text": selected_text,
                     "raw": raw, "refined": refined, "timings": timings, "rms": rms,
                     "error": failure, "asr": config.asr_model, "llm": config.llm_model,
+                    "delivery": delivery,
                 })
         except Exception as exc:
             logging.warning("History skipped: %s", type(exc).__name__)
@@ -1157,6 +1257,7 @@ def run_hotkey_loop(config: Config) -> None:
         recorder.cancel()
 
     remove = shortcuts.install(config, dispatch, lambda: recorder.is_recording)
+    threading.Thread(target=prepare_clients, args=(config,), daemon=True).start()
     thread = threading.Thread(target=worker, daemon=True)
     thread.start()
     print(f"Ready. {hotkey_hint(config)}", flush=True)
@@ -1203,7 +1304,7 @@ def self_test_asr(config: Config, sample: str) -> None:
 
 def self_test_ui(config: Config) -> None:
     finished = threading.Event()
-    ui = StatusOverlay(config, None, None, lambda: [], lambda: "", None)
+    ui = StatusOverlay(config, lambda *_: None, lambda **_: config, lambda: [], lambda: "", lambda _: None)
     ui.set_state("processing", "界面自检")
     ui.root.after(300, finished.set)
     ui.run_until(finished)

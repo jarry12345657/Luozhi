@@ -17,8 +17,8 @@ docs/kouscribe-product-brief.html
 - `右 Alt + 右 Shift`：开始翻译，点按右 Alt 完成。默认译成英语
 - `Esc`：录音期间放弃本次录音
 - `F9`：退出程序
-- 屏幕下方可拖动的悬浮条显示实时音量、时长、识别和整理阶段；麦克风按钮可开始或停止，录音时右侧 × 可取消
-- 点齿轮打开设置，可试音、更换麦克风、选择风格和翻译目标、保存术语、查看或重试历史
+- 待机时隐藏悬浮条。录音时显示自适应波形、时长、识别和整理阶段；左侧停止，右侧 × 取消，结束自动收起
+- 在 Windows 通知区域找绿色声波图标（可能在隐藏图标里）。左键打开输入设置，右键进入设置、历史、术语表、快捷键或退出
 - 支持纠错、补标点、按语义分段
 - 支持输出模式：普通、聊天、正式、邮件、笔记、代码、英文翻译
 - 支持业务术语表、错词映射和语音快捷短语
@@ -28,7 +28,7 @@ docs/kouscribe-product-brief.html
 
 ## 快速运行
 
-首次使用：关闭占用右 Alt 的其他语音工具，解压整个分发包，在 `kouscribe.exe` 旁放置自己的 `.env`。可从 `.env.example` 开始（本地 Whisper），或用 `env.mimo-token-plan.example`（小米语音和商汤文字分别填 Key）。不填文字模型 Key 时仅做转写、术语替换和模板展开，无法提问、编辑和翻译。
+首次使用：关闭占用右 Alt 的其他语音工具，解压整个分发包，在 `kouscribe.exe` 旁放置自己的 `.env`。可从 `.env.example` 开始（本地 Whisper），或用 `env.mimo-token-plan.example`（小米识别和 Flash 整理共用一个 Token Plan，仅需填 `ASR_API_KEY`）。没有可用文字模型时仅做转写、基础清理、术语替换和模板展开，无法提问、编辑和翻译。
 
 源码运行（在仓库根目录，Python 3.10 x64）：
 
@@ -63,7 +63,22 @@ LLM_MODEL=sensenova-6.8-flash-lite
 LLM_REASONING_EFFORT=none
 ```
 
-`.env` 是私人配置，不能提交到 GitHub。非上述模型请先留空 `LLM_REASONING_EFFORT`。该选项仅影响听写整理，不影响提问、编辑与翻译。
+`.env` 是私人配置，不能提交到 GitHub。上述配置用于独立的文字服务。切换其他服务前检查该服务支持的参数，默认可留空 `LLM_REASONING_EFFORT`。
+
+### 低延迟听写
+
+使用小米语音时可启用以下选项，重启生效：
+
+```env
+MIMO_TEXT_MODEL=mimo-v2.6-flash
+DICTATION_BUDGET_SECONDS=3
+REFINE_FALLBACK_TO_RAW=1
+```
+
+- 设置 `MIMO_TEXT_MODEL` 后，识别和文字处理均使用小米的 `ASR_BASE_URL` 与 `ASR_API_KEY`，关闭思考，不使用独立的 `LLM_*` 地址、模型与 Key。清空该项即可恢复独立的文字服务。不会自动升级到 Pro。
+- 普通听写的整理阶段最多等 3 秒（不含录音和识别）。超时后用本地术语替换、有限的填充词清理与分段，不再次粘贴。语音编辑、问答、翻译、历史重试、命令行文件测试仍按模型自身超时执行。
+- 将等待时间改成 `0` 可跳过普通听写的文字模型，不再自动生成代码；在线语音识别仍会请求小米。关闭 `REFINE_FALLBACK_TO_RAW` 会取消此等待上限及本地回退。
+- 选择语音输入前先点入目标输入框。窗口未变化时发送 Ctrl+V，目标应用需要支持粘贴。历史中的 `delivery` 标明发出粘贴、只复制或预览；程序无法确认第三方应用实际接收的内容。
 
 ## 热键
 
@@ -230,7 +245,7 @@ SNIPPETS_FILE=snippets.txt
 ## App 自动模式
 
 ```env
-APP_PROFILE_RULES=Code=code;Visual Studio=code;Cursor=code;PyCharm=code;IDEA=code;微信=chat;WeChat=chat;Outlook=email
+APP_PROFILE_RULES=Codex=auto;Code=code;Visual Studio=code;Cursor=code;PyCharm=code;IDEA=code;微信=chat;WeChat=chat;Outlook=email
 ```
 
 在 `auto` 模式下按标题顺序匹配第一条规则。用编程助手时建议在「输入」选择「编程需求」或把 `Codex=prompt;Cursor=prompt;` 放在规则最前面。口述函数体时选「口述代码」。
