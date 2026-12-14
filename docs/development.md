@@ -9,7 +9,8 @@
 - `transcribe()` routes to local faster-whisper, FunASR, or OpenAI-compatible ASR.
 - `refine_text()` applies snippets, mode prompts, glossary rules, and LLM correction.
 - `process_audio()` records timing, emits text, saves diagnostics, and appends history.
-- `run_hotkey_loop()` owns F8/F7/F9 hotkeys.
+- `shortcuts.py` handles right Alt chords; `run_hotkey_loop()` serializes recording, editing, translation and retry.
+- `desktop_ui.py` owns Tk and renders queued state on the main thread. See [desktop 0.2](desktop-0.2.md).
 
 ## Configuration Files
 
@@ -57,9 +58,10 @@ Run a real wav regression:
 Run packaged EXE checks after building:
 
 ```powershell
-.\dist-cxfreeze\kouscribe\kouscribe.exe --self-test-startup
-.\dist-cxfreeze\kouscribe\kouscribe.exe --self-test-imports
-.\dist-cxfreeze\kouscribe\kouscribe.exe --transcribe-file E:\jhr\test\20260527_150907_typeless_ophj3o8n.wav --mode plain
+.\kouscribe.exe --self-test-startup
+.\kouscribe.exe --self-test-ui
+.\kouscribe.exe --self-test-imports
+.\kouscribe.exe --self-test-asr .\sample.wav
 ```
 
 ## Packaging
@@ -75,7 +77,7 @@ Then copy a private `.env` beside the EXE for local testing only. Do not commit 
 The packaged output is:
 
 ```text
-dist-cxfreeze\kouscribe\kouscribe.exe
+artifacts\release-<timestamp>\kouscribe\kouscribe.exe
 ```
 
 ## Release Checklist

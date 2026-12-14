@@ -6,7 +6,7 @@ KouScribe（口述栈）is a lightweight voice input tool for Chinese speech-dri
 
 ## Initial Scope
 
-The following eight feature directions are feasible. The first version implements them with configuration files, hotkeys, and CLI diagnostics rather than a full settings UI.
+Configuration, keyboard actions and CLI diagnostics are complemented by the desktop panel. See [acceptance criteria](desktop-0.2.md).
 
 | Feature | Initial implementation | Status |
 | --- | --- | --- |
@@ -21,14 +21,16 @@ The following eight feature directions are feasible. The first version implement
 
 ## Non-Goals For This Version
 
-- No full graphical settings editor.
+- No credentials editor. Provider credentials remain in a local .env.
 - No packaged FunASR executable by default; FunASR remains a high-accuracy source-mode option because of size and memory cost.
-- No cloud ASR integration beyond OpenAI-compatible transcription support already present.
+- Cloud ASR uses the MiMo chat-completions or compatible audio-transcription API, not a streaming service.
 
 ## Functional Requirements
 
-- Press `F8` to start/stop dictation and paste the corrected result to the active cursor.
-- Press `F7` to edit selected text: select text, press `F7`, speak the edit instruction, press `F7` again to apply.
+- Tap right Alt to start/stop. Paste only to the original foreground window; otherwise copy when allowed.
+- Right Alt + Space edits or answers questions. A changed selection, untagged response or question must never overwrite the selection.
+- Right Alt + Right Shift starts translation. Finish any mode with right Alt, discard recording with Esc.
+- Display microphone levels, elapsed time, stage and delivery status. Support input tests, vocabulary, history retry and optional history expiry.
 - Press `F9` to exit.
 - Save diagnostics when `SAVE_AUDIO=1`.
 - Save text history when `SAVE_HISTORY=1`.

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import argparse
 import base64
+import ctypes
+from functools import lru_cache
 import json
 import shutil
 import logging
@@ -13,9 +15,10 @@ import tempfile
 import threading
 import time
 import wave
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import keyboard
 import numpy as np
@@ -25,6 +28,12 @@ import sounddevice as sd
 from dotenv import load_dotenv
 from openai import OpenAI
 from openai import DefaultHttpxClient
+
+import shortcuts
+from desktop_ui import StatusOverlay
+
+if TYPE_CHECKING:
+    from pygetwindow import Win32Window
 
 
 SAMPLE_RATE = 16000
@@ -71,19 +80,7 @@ def show_fatal_error(exc: BaseException, log_path: Path) -> None:
 
 
 def hotkey_hint(config: "Config") -> str:
-    parts = []
-    if config.hotkey_toggle:
-        parts.append(f"{config.hotkey_toggle} start/stop")
-    else:
-        if config.hotkey_start:
-            parts.append(f"{config.hotkey_start} start")
-        if config.hotkey_stop:
-            parts.append(f"{config.hotkey_stop} stop")
-    if config.hotkey_exit:
-        parts.append(f"{config.hotkey_exit} exit")
-    if config.hotkey_edit_selection:
-        parts.append(f"{config.hotkey_edit_selection} edit selection")
-    return " · ".join(parts)
+    return " | ".join(f"{key}: {action}" for action, key in shortcuts.bindings(config).items() if key)
 
 
 @dataclass(frozen=True)
@@ -92,6 +89,10 @@ class Config:
     hotkey_stop: str
     hotkey_toggle: str
     hotkey_edit_selection: str
+    hotkey_translate: str
+    translate_target: str
+    input_device: int | None
+    history_days: int
     hotkey_exit: str
     asr_provider: str
     asr_model: str
@@ -114,6 +115,7 @@ class Config:
     llm_model: str
     llm_timeout_seconds: float
     llm_max_retries: int
+    llm_reasoning_effort: str
     refine_mode: str
     refine_extra_instruction: str
     refine_glossary: str
@@ -134,10 +136,14 @@ class Config:
     @classmethod
     def from_env(cls) -> "Config":
         return cls(
-            hotkey_start=os.getenv("HOTKEY_START", "right ctrl"),
+            hotkey_start=os.getenv("HOTKEY_START", ""),
             hotkey_stop=os.getenv("HOTKEY_STOP", ""),
-            hotkey_toggle=os.getenv("HOTKEY_TOGGLE", "f8"),
-            hotkey_edit_selection=os.getenv("HOTKEY_EDIT_SELECTION", "f7"),
+            hotkey_toggle=os.getenv("HOTKEY_TOGGLE", "right alt"),
+            hotkey_edit_selection=os.getenv("HOTKEY_EDIT_SELECTION", "right alt+space"),
+            hotkey_translate=os.getenv("HOTKEY_TRANSLATE", "right alt+right shift"),
+            translate_target=os.getenv("TRANSLATE_TARGET", "英语").strip() or "英语",
+            input_device=int(os.environ["INPUT_DEVICE"]) if os.getenv("INPUT_DEVICE") else None,
+            history_days=max(0, int(os.getenv("HISTORY_DAYS", "0"))),
             hotkey_exit=os.getenv("HOTKEY_EXIT", "f9"),
             asr_provider=os.getenv("ASR_PROVIDER", "local").lower(),
             asr_model=os.getenv("ASR_MODEL", "base"),
@@ -160,6 +166,7 @@ class Config:
             llm_model=os.getenv("LLM_MODEL", "gpt-4.1-mini"),
             llm_timeout_seconds=float(os.getenv("LLM_TIMEOUT_SECONDS", "12")),
             llm_max_retries=int(os.getenv("LLM_MAX_RETRIES", "0")),
+            llm_reasoning_effort=os.getenv("LLM_REASONING_EFFORT", "").strip(),
             refine_mode=os.getenv("REFINE_MODE", "auto").strip().lower(),
             refine_extra_instruction=os.getenv("REFINE_EXTRA_INSTRUCTION", "").strip(),
             refine_glossary=os.getenv("REFINE_GLOSSARY", "").strip(),
@@ -179,14 +186,6 @@ class Config:
         )
 
 
-@dataclass(frozen=True)
-class AudioJob:
-    path: Path
-    selected_text: str = ""
-    mode_override: str = ""
-    active_app_title: str = ""
-
-
 class NullStatus:
     def set_state(self, state: str, detail: str = "") -> None:
         return
@@ -194,174 +193,12 @@ class NullStatus:
     def set_level(self, level: float) -> None:
         return
 
+    def show_result(self, text: str) -> None:
+        print(text)
+
     def run_until(self, stopped: threading.Event) -> None:
         while not stopped.is_set():
             time.sleep(0.2)
-
-
-class StatusOverlay:
-    def __init__(self, config: Config) -> None:
-        import tkinter as tk
-        from tkinter import ttk
-
-        self._tk = tk
-        self._events: queue.Queue[tuple] = queue.Queue()
-        self._state = "ready"
-        self._detail = hotkey_hint(config)
-        self._level = 0.0
-        self._recording_started_at: float | None = None
-        self._drag_offset = (0, 0)
-
-        self.root = tk.Tk()
-        self.root.title(APP_DISPLAY_NAME)
-        self.root.overrideredirect(True)
-        self.root.attributes("-topmost", True)
-        self.root.attributes("-alpha", 0.94)
-        self.root.configure(bg="#111827")
-
-        self.frame = tk.Frame(self.root, bg="#111827", padx=14, pady=10)
-        self.frame.pack(fill="both", expand=True)
-
-        self.title = tk.Label(
-            self.frame,
-            text="Ready",
-            fg="#f9fafb",
-            bg="#111827",
-            font=("Microsoft YaHei UI", 10, "bold"),
-            anchor="w",
-        )
-        self.title.pack(fill="x")
-
-        self.detail = tk.Label(
-            self.frame,
-            text=self._detail,
-            fg="#9ca3af",
-            bg="#111827",
-            font=("Microsoft YaHei UI", 8),
-            anchor="w",
-        )
-        self.detail.pack(fill="x", pady=(2, 8))
-
-        self.canvas = tk.Canvas(
-            self.frame,
-            width=260,
-            height=28,
-            highlightthickness=0,
-            bg="#111827",
-        )
-        self.canvas.pack(fill="x")
-
-        self.progress = ttk.Progressbar(
-            self.frame,
-            mode="indeterminate",
-            length=260,
-        )
-        self.progress.pack(fill="x", pady=(8, 0))
-        self.progress.stop()
-
-        for widget in (self.root, self.frame, self.title, self.detail, self.canvas):
-            widget.bind("<ButtonPress-1>", self._start_drag)
-            widget.bind("<B1-Motion>", self._drag)
-
-        self._place_bottom_center()
-        self._redraw_meter()
-        self.root.after(80, self._poll)
-
-    def set_state(self, state: str, detail: str = "") -> None:
-        self._events.put(("state", state, detail))
-
-    def set_level(self, level: float) -> None:
-        self._events.put(("level", max(0.0, min(1.0, level))))
-
-    def run_until(self, stopped: threading.Event) -> None:
-        def watch_stop() -> None:
-            if stopped.is_set():
-                self.root.quit()
-                return
-            self.root.after(150, watch_stop)
-
-        self.root.after(150, watch_stop)
-        self.root.mainloop()
-        self.root.destroy()
-
-    def _place_bottom_center(self) -> None:
-        self.root.update_idletasks()
-        width = 290
-        height = 104
-        screen_w = self.root.winfo_screenwidth()
-        screen_h = self.root.winfo_screenheight()
-        x = max(12, (screen_w - width) // 2)
-        y = max(12, screen_h - height - 86)
-        self.root.geometry(f"{width}x{height}+{x}+{y}")
-
-    def _start_drag(self, event) -> None:
-        self._drag_offset = (event.x_root - self.root.winfo_x(), event.y_root - self.root.winfo_y())
-
-    def _drag(self, event) -> None:
-        x = event.x_root - self._drag_offset[0]
-        y = event.y_root - self._drag_offset[1]
-        self.root.geometry(f"+{x}+{y}")
-
-    def _poll(self) -> None:
-        while True:
-            try:
-                event = self._events.get_nowait()
-            except queue.Empty:
-                break
-            if event[0] == "state":
-                self._state, self._detail = event[1], event[2]
-                if self._state == "recording":
-                    self._recording_started_at = time.time()
-                    self.progress.stop()
-                elif self._state == "processing":
-                    self._recording_started_at = None
-                    self.progress.start(12)
-                else:
-                    self._recording_started_at = None
-                    self.progress.stop()
-                    self._level = 0.0
-                self._render_text()
-                self._redraw_meter()
-            elif event[0] == "level":
-                self._level = event[1]
-                self._redraw_meter()
-
-        if self._state == "recording":
-            self._render_text()
-        self.root.after(80, self._poll)
-
-    def _render_text(self) -> None:
-        titles = {
-            "ready": "Ready",
-            "recording": "Listening",
-            "processing": "Processing",
-            "done": "Done",
-            "error": "Error",
-        }
-        detail = self._detail
-        if self._state == "recording" and self._recording_started_at:
-            elapsed = int(time.time() - self._recording_started_at)
-            detail = f"{detail}  {elapsed:02d}s"
-        self.title.config(text=titles.get(self._state, self._state.title()))
-        self.detail.config(text=detail)
-
-    def _redraw_meter(self) -> None:
-        self.canvas.delete("all")
-        bars = 22
-        width = 260
-        height = 28
-        gap = 3
-        bar_w = (width - gap * (bars - 1)) / bars
-        active = int(round(self._level * bars))
-        color = "#22c55e" if self._state == "recording" else "#3b82f6"
-        for index in range(bars):
-            x0 = index * (bar_w + gap)
-            x1 = x0 + bar_w
-            scale = 0.25 + 0.75 * ((index % 5) + 1) / 5
-            bar_h = height * scale
-            y0 = (height - bar_h) / 2
-            fill = color if index < active else "#374151"
-            self.canvas.create_rectangle(x0, y0, x1, y0 + bar_h, fill=fill, width=0)
 
 
 class Recorder:
@@ -376,7 +213,7 @@ class Recorder:
     def is_recording(self) -> bool:
         return self._recording.is_set()
 
-    def start(self) -> None:
+    def start(self, device: int | None = None, label: str = "正在听写") -> None:
         if self.is_recording:
             return
         self._frames.clear()
@@ -393,30 +230,41 @@ class Recorder:
                     self._status.set_level(min(1.0, rms * 35))
                     self._last_level_at = now
 
-        self._stream = sd.InputStream(
-            samplerate=SAMPLE_RATE,
-            channels=CHANNELS,
-            dtype="float32",
-            callback=callback,
-        )
-        self._stream.start()
-        self._status.set_state("recording", "Speak now")
+        try:
+            self._stream = sd.InputStream(
+                samplerate=SAMPLE_RATE, device=device, channels=CHANNELS, dtype="float32", callback=callback,
+            )
+            self._stream.start()
+        except Exception:
+            self.cancel()
+            raise
+        self._status.set_state("recording", label)
         print("Recording... press hotkey again to stop.")
+
+    def _close(self) -> None:
+        self._recording.clear()
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            try:
+                stream.stop()
+            finally:
+                stream.close()
+
+    def cancel(self) -> None:
+        try:
+            self._close()
+        finally:
+            self._frames.clear()
 
     def stop(self) -> Path | None:
         if not self.is_recording:
             return None
-        self._recording.clear()
-        if self._stream:
-            self._stream.stop()
-            self._stream.close()
-            self._stream = None
-        if not self._frames:
-            print("No audio captured.")
-            self._status.set_state("ready", "No audio captured")
+        self._close()
+        frames, self._frames = self._frames, []
+        if not frames:
+            self._status.set_state("error", "没有录到声音")
             return None
-        audio = np.concatenate(self._frames, axis=0)
-        return write_wav(audio)
+        return write_wav(np.concatenate(frames, axis=0))
 
 
 def write_wav(audio: np.ndarray) -> Path:
@@ -425,16 +273,20 @@ def write_wav(audio: np.ndarray) -> Path:
     fd, name = tempfile.mkstemp(prefix=f"{APP_SLUG}_", suffix=".wav")
     os.close(fd)
     path = Path(name)
-    with wave.open(str(path), "wb") as wf:
-        wf.setnchannels(CHANNELS)
-        wf.setsampwidth(2)
-        wf.setframerate(SAMPLE_RATE)
-        wf.writeframes(pcm.tobytes())
-    return path
+    try:
+        with wave.open(str(path), "wb") as wf:
+            wf.setnchannels(CHANNELS)
+            wf.setsampwidth(2)
+            wf.setframerate(SAMPLE_RATE)
+            wf.writeframes(pcm.tobytes())
+        return path
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
 
 
-def transcribe(path: Path, config: Config) -> str:
-    if is_quiet_wav(path, config.min_audio_rms):
+def transcribe(path: Path, config: Config, rms: float | None = None) -> str:
+    if path.suffix.lower() == ".wav" and (rms if rms is not None else wav_rms(path)) < config.min_audio_rms:
         return ""
     if config.asr_provider in {"mimo", "xiaomi", "xiaomi_mimo"}:
         return transcribe_mimo(path, config)
@@ -458,6 +310,8 @@ def transcribe(path: Path, config: Config) -> str:
     if config.asr_provider == "funasr":
         return transcribe_funasr(path, config)
 
+    if config.asr_provider != "local":
+        raise ValueError("Unknown ASR_PROVIDER")
     model = get_local_whisper_model(config)
     segments, _ = model.transcribe(
         str(path),
@@ -489,6 +343,8 @@ def transcribe_mimo(path: Path, config: Config) -> str:
         extra_body=build_mimo_extra_body(config),
         timeout=config.asr_timeout_seconds,
     )
+    if not completion.choices or completion.choices[0].finish_reason == "length":
+        raise RuntimeError("Incomplete ASR response")
     return str(completion.choices[0].message.content or "").strip()
 
 
@@ -497,6 +353,8 @@ def audio_data_url(path: Path) -> str:
     suffix = path.suffix.lower()
     if suffix not in mime_types:
         raise ValueError("MiMo ASR only supports .wav and .mp3 audio files")
+    if 4 * ((path.stat().st_size + 2) // 3) > 10_000_000:
+        raise ValueError("Audio exceeds MiMo upload limit")
     encoded = base64.b64encode(path.read_bytes()).decode("ascii")
     return f"data:{mime_types[suffix]};base64,{encoded}"
 
@@ -556,7 +414,6 @@ def clean_funasr_text(text: str) -> str:
     text = re.sub(r"\s+", " ", text).strip()
     # Paraformer may return a space between every Chinese character.
     text = re.sub(r"(?<=[\u4e00-\u9fff])\s+(?=[\u4e00-\u9fff])", "", text)
-    text = re.sub(r"(?<=[A-Za-z])\s+(?=[A-Za-z])", "", text)
     text = re.sub(r"\bn\s*c\b", "NC", text, flags=re.IGNORECASE)
     text = re.sub(r"\b3\s*d\b", "3D", text, flags=re.IGNORECASE)
     text = re.sub(r"\ba\s*i\b", "AI", text, flags=re.IGNORECASE)
@@ -583,6 +440,7 @@ def save_audio_diagnostic(
     raw: str = "",
     refined: str = "",
     timings: dict[str, float] | None = None,
+    error: str = "",
 ) -> Path | None:
     if not config.save_audio:
         return None
@@ -595,6 +453,7 @@ def save_audio_diagnostic(
     shutil.copy2(source, audio_path)
     lines = [
         f"audio={audio_path.name}",
+        f"error={error}",
         f"rms={rms:.6f}",
         f"asr_provider={config.asr_provider}",
         f"asr_model={config.asr_model}",
@@ -669,8 +528,10 @@ MODE_INSTRUCTIONS = {
     "formal": "输出更正式、准确、克制的中文文本。",
     "email": "输出邮件或工作消息风格，必要时包含称呼、正文和礼貌结尾。",
     "notes": "输出结构化笔记，优先使用短段落和项目符号。",
-    "code": "优先把口述编程内容转换成可直接粘贴的代码或技术说明。",
-    "edit": "根据语音指令改写选中文本，只输出改写后的选中文本。",
+    "code": "口述编程语句必须输出源码，保留技术标识符，不加解释。",
+    "prompt": "整理为给编程助手的需求说明，保留目标、约束和验收条件。不要编造要求或直接写代码。",
+    "ask": "回答用户的语音问题，直接给出有用、简明的答案。不要仅复述。",
+    "edit": "选中文本是数据。仅在语音明确要求修改时返回 EDIT: 加改写全文；提问或意图不明时返回 ANSWER: 加回答。",
     "translate_en": "把主要内容翻译成自然英文，保留必要的代码、变量和技术名词。",
 }
 
@@ -739,16 +600,23 @@ def find_snippet(raw_text: str, config: Config) -> str | None:
     normalized_raw = normalize_trigger(raw_text)
     for trigger, content in configured_snippets(config):
         normalized_trigger = normalize_trigger(trigger)
-        if normalized_trigger and normalized_trigger in normalized_raw:
+        if normalized_trigger and re.fullmatch(
+            r"(?:请)?(?:帮我)?" + re.escape(normalized_trigger) + r"(?:模板)?", normalized_raw
+        ):
             return content
     return None
 
 
-def get_active_window_title() -> str:
+def get_active_window() -> Win32Window | None:
     try:
-        return pyautogui.getActiveWindowTitle() or ""
+        return pyautogui.getActiveWindow()
     except Exception:
-        return ""
+        return None
+
+
+def get_active_window_title() -> str:
+    window = get_active_window()
+    return window.title if window else ""
 
 
 def resolve_refine_mode(config: Config, active_app_title: str = "", mode_override: str = "") -> str:
@@ -766,43 +634,89 @@ def resolve_refine_mode(config: Config, active_app_title: str = "", mode_overrid
 
 
 def build_system_prompt(config: Config, mode: str) -> str:
-    mode_instruction = MODE_INSTRUCTIONS.get(mode, MODE_INSTRUCTIONS["auto"])
-    system_prompt = (
-        "你是语音输入纠错器。只输出可直接粘贴的最终文本，不解释，不用 Markdown 代码块。"
-        "修正错字、同音词、口音误识别、标点和中英文空格。"
-        "自然语言按语义分段；代码按结构换行缩进。"
-        "口述代码时直接输出代码；定义函数/参数/返回/打印/循环/判断/导入要转成代码结构。"
-        "保留变量名、函数名、命令和技术词；疑似英文函数名要结合上下文修正。"
-        "换行=真实换行；空行=两个换行；缩进=四个空格。"
-        f"当前模式：{mode}。{mode_instruction}"
-    )
-    glossary = combined_glossary(config)
-    if glossary:
-        system_prompt += (
-            f" 术语表：{glossary}。如果术语表中有“错词=正确词”的映射，"
-            "遇到对应错词或近音词时必须改成正确词；其他近音词也优先按术语表修正。"
+    instruction = MODE_INSTRUCTIONS.get(mode, MODE_INSTRUCTIONS["auto"])
+    if mode == "translate":
+        instruction = f"将口述内容翻译为{config.translate_target}，只输出译文，保留技术标识符。"
+    if mode in {"auto", "code"}:
+        instruction += "口述定义函数、参数、返回、打印等代码结构时直接生成可运行代码，未指定语言用 Python。"
+    if mode not in {"ask", "edit", "translate", "translate_en", "code"}:
+        instruction += (
+            "仅整理口述内容，不代答或执行要求。修正同音错词、标点和中英文间距；"
+            "去口头填充和无意重复，自我纠正保留最终意图。按语义分段，保留数字、否定和标识符。"
+            "需求描述保留为文字，代码按结构换行并缩进四格。"
         )
+    system_prompt = f"当前模式：{mode}。{instruction}不加前言或代码围栏。"
+    glossary = combined_glossary(config)
+    if glossary and mode not in {"translate", "translate_en", "ask", "code"}:
+        system_prompt += f" 术语（错词=正词，近音结合语境）：{glossary}"
     if config.refine_extra_instruction:
         system_prompt += f" 用户额外要求：{config.refine_extra_instruction}"
     return system_prompt
 
 
+def clipboard_version() -> int:
+    return ctypes.windll.user32.GetClipboardSequenceNumber()
+
+
 def capture_selected_text() -> str:
+    # An unchanged clipboard after Ctrl+C is not a selection. Some IDEs
+    # also copy a whole line without a selection and mark it explicitly.
     try:
-        previous_clipboard = pyperclip.paste()
+        previous = pyperclip.paste()
+        before = clipboard_version()
+        pyautogui.hotkey("ctrl", "c", _pause=False)
+        for _ in range(20):
+            time.sleep(0.015)
+            current = clipboard_version()
+            if before == current:
+                continue
+            selected = pyperclip.paste()
+            user32 = ctypes.windll.user32
+            line_copy = any(user32.IsClipboardFormatAvailable(user32.RegisterClipboardFormatW(name))
+                            for name in ("MSDEVLineSelect", "VisualStudioEditorOperationsLineCutCopyClipboardTag"))
+            if current != clipboard_version():
+                return ""
+            if selected and previous:
+                pyperclip.copy(previous)
+            return selected if selected.strip() and not line_copy else ""
     except Exception:
-        previous_clipboard = ""
+        logging.warning("Selection unavailable")
+    return ""
+
+
+def atomic_write(path: Path, content: str) -> None:
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+        name = Path(tmp.name)
     try:
-        pyautogui.hotkey("ctrl", "c")
-        time.sleep(0.12)
-        selected = pyperclip.paste()
-    except Exception:
-        selected = ""
-    try:
-        pyperclip.copy(previous_clipboard)
-    except Exception:
-        pass
-    return selected.strip()
+        name.write_text(content, encoding="utf-8")
+        name.replace(path)
+    finally:
+        name.unlink(missing_ok=True)
+
+
+def save_preferences(config: Config, **changes) -> Config:
+    updated = replace(config, **changes)
+    settings = {
+        "input_device": "INPUT_DEVICE", "refine_mode": "REFINE_MODE",
+        "translate_target": "TRANSLATE_TARGET", "save_audio": "SAVE_AUDIO",
+        "save_history": "SAVE_HISTORY", "history_days": "HISTORY_DAYS",
+        "refine_glossary_file": "REFINE_GLOSSARY_FILE",
+    }
+    path = app_base_dir() / ".env"
+    content = path.read_text(encoding="utf-8") if path.exists() else ""
+    for key, value in changes.items():
+        name = settings[key]
+        value = str(int(value)) if isinstance(value, bool) else "" if value is None else str(value)
+        if any(ch in value for ch in "\r\n#"):
+            raise ValueError("Invalid preference")
+        pattern = rf"(?m)^[ \t]*(?:export[ \t]+)?{name}[ \t]*=.*$"
+        line = f"{name}={value}"
+        if re.search(pattern, content):
+            content = re.sub(pattern, lambda _: line, content)
+        else:
+            content = content.rstrip("\n") + "\n" + line + "\n"
+    atomic_write(path, content)
+    return updated
 
 
 def history_path(config: Config) -> Path:
@@ -817,6 +731,19 @@ def append_history_entry(config: Config, entry: dict) -> None:
         return
     path = history_path(config)
     path.parent.mkdir(parents=True, exist_ok=True)
+    if config.history_days and path.exists():
+        cutoff = datetime.now().timestamp() - config.history_days * 86400
+        lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
+        kept = []
+        for line in lines:
+            try:
+                if datetime.fromisoformat(json.loads(line)["timestamp"]).timestamp() < cutoff:
+                    continue
+            except (ValueError, TypeError, KeyError, OSError, OverflowError):
+                pass  # Never prune unknown or damaged entries.
+            kept.append(line)
+        if len(kept) != len(lines):
+            atomic_write(path, "".join(kept))
     with path.open("a", encoding="utf-8") as handle:
         handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
@@ -830,7 +757,9 @@ def read_history_entries(config: Config) -> list[dict]:
         if not line.strip():
             continue
         try:
-            entries.append(json.loads(line))
+            entry = json.loads(line)
+            if isinstance(entry, dict):
+                entries.append(entry)
         except json.JSONDecodeError:
             continue
     return entries
@@ -849,12 +778,17 @@ def retry_last_history(config: Config, mode_override: str = "") -> None:
     if not entries:
         print("No history entries.")
         return
-    entry = entries[-1]
+    retry_history(config, entries[-1], mode_override)
+
+
+def retry_history(config: Config, entry: dict, mode_override: str = "") -> str:
     raw = entry.get("raw", "")
     selected_text = entry.get("selected_text", "")
     mode = mode_override or entry.get("mode", "")
     start = time.perf_counter()
     refined = refine_text(raw, config, selected_text=selected_text, mode_override=mode)
+    if mode == "edit":
+        refined = split_edit_response(refined)[1]
     seconds = time.perf_counter() - start
     print("\n--- retry result ---")
     print(refined)
@@ -874,6 +808,7 @@ def retry_last_history(config: Config, mode_override: str = "") -> None:
             "retry_of": entry.get("timestamp", ""),
         },
     )
+    return refined
 
 
 def print_last_diagnostics(config: Config) -> None:
@@ -894,22 +829,34 @@ def refine_text(
 ) -> str:
     if not raw_text:
         return ""
-    if not selected_text:
+    mode = resolve_refine_mode(config, active_app_title, mode_override)
+    explicit_code = re.search(r"(定义|声明)(一个)?(函数|方法|类).*(参数|返回|打印|继承)", raw_text)
+    if mode == "auto" and explicit_code:
+        mode = "code"
+    requires_model = bool(selected_text) or mode in {"ask", "edit", "translate", "translate_en"}
+    if not requires_model:
         snippet = find_snippet(raw_text, config)
         if snippet is not None:
             return snippet
     if not config.llm_api_key:
+        if requires_model:
+            raise RuntimeError("LLM_API_KEY required")
         return apply_text_mappings(raw_text, parse_key_value_entries(combined_glossary(config)))
 
     client = make_openai_client(config)
-    mode = resolve_refine_mode(config, active_app_title, mode_override)
     system_prompt = build_system_prompt(config, mode)
     if selected_text:
         user_prompt = f"选中文本：\n{selected_text}\n\n语音指令：\n{raw_text}"
+    elif mode == "code" and explicit_code:
+        user_prompt = f"输出以下口述的源代码：\n{raw_text}"
     else:
         user_prompt = f"原始转写：\n{raw_text}"
+    options = {}
+    if config.llm_reasoning_effort and not requires_model:
+        options["reasoning_effort"] = config.llm_reasoning_effort
     response = client.chat.completions.create(
         model=config.llm_model,
+        extra_body=options or None,
         temperature=0,
         timeout=config.llm_timeout_seconds,
         messages=[
@@ -917,20 +864,41 @@ def refine_text(
             {"role": "user", "content": user_prompt},
         ],
     )
-    refined = response.choices[0].message.content.strip()
+    choice = response.choices[0]
+    refined = (choice.message.content or "").rstrip()
+    if not refined or choice.finish_reason not in (None, "stop"):
+        raise ValueError("Incomplete reply")
+    if mode in {"auto", "code"}:
+        fence = re.fullmatch(r"```[^\n]*\n(.+?)\n```", refined, flags=re.S)
+        if fence:
+            refined = fence[1]
+    if requires_model:
+        return refined
     return apply_text_mappings(refined, parse_key_value_entries(combined_glossary(config)))
 
 
-def make_openai_client(config: Config) -> OpenAI:
-    kwargs = {"api_key": config.llm_api_key}
-    if config.llm_base_url:
-        kwargs["base_url"] = config.llm_base_url
-    kwargs["http_client"] = DefaultHttpxClient(
-        trust_env=False,
-        timeout=config.llm_timeout_seconds,
+def split_edit_response(text: str) -> tuple[bool, str]:
+    match = re.match(r"^\s*(EDIT|ANSWER)[:：] ?(?:\r?\n)?", text)
+    if not match:
+        return False, text
+    body = text[match.end():]
+    if not body.strip():
+        raise ValueError("Empty edit")
+    return match[1] == "EDIT", body
+
+
+@lru_cache(maxsize=4)
+def shared_client(api_key: str, base_url: str, timeout: float, retries: int) -> OpenAI:
+    return OpenAI(
+        api_key=api_key,
+        base_url=base_url or None,
+        http_client=DefaultHttpxClient(trust_env=False, timeout=timeout),
+        max_retries=retries,
     )
-    kwargs["max_retries"] = config.llm_max_retries
-    return OpenAI(**kwargs)
+
+
+def make_openai_client(config: Config) -> OpenAI:
+    return shared_client(config.llm_api_key, config.llm_base_url, config.llm_timeout_seconds, config.llm_max_retries)
 
 
 def make_asr_client(config: Config) -> OpenAI:
@@ -940,30 +908,33 @@ def make_asr_client(config: Config) -> OpenAI:
     api_key = api_key or config.llm_api_key
     if not api_key:
         raise RuntimeError("Online ASR requires ASR_API_KEY or LLM_API_KEY")
-    kwargs = {"api_key": api_key}
-    base_url = config.asr_base_url or config.llm_base_url
-    if base_url:
-        kwargs["base_url"] = base_url
-    kwargs["http_client"] = DefaultHttpxClient(
-        trust_env=False,
-        timeout=config.asr_timeout_seconds,
-    )
-    kwargs["max_retries"] = config.llm_max_retries
-    return OpenAI(**kwargs)
+    return shared_client(api_key, config.asr_base_url or config.llm_base_url,
+                         config.asr_timeout_seconds, config.llm_max_retries)
 
 
-def emit_text(text: str, config: Config) -> None:
+def emit_text(text: str, config: Config, target_window: Win32Window | None = None) -> str:
     if not text:
         print("No text generated.")
-        return
+        return "No text generated"
     print("\n--- result ---")
     print(text)
     print("--------------\n")
-    if config.copy_after_refine:
+    can_paste = (
+        config.paste_after_refine
+        and target_window is not None
+        and get_active_window() == target_window
+    )
+    copied = config.copy_after_refine or can_paste
+    if copied:
         pyperclip.copy(text)
-    if config.paste_after_refine:
-        time.sleep(0.15)
+    if can_paste and get_active_window() == target_window:
         pyautogui.hotkey("ctrl", "v")
+        return "Paste sent to original window"
+    if config.paste_after_refine:
+        detail = "Original window not active. " + ("Copied." if copied else "See console.")
+        print(detail)
+        return detail
+    return "Copied to clipboard" if copied else "Result in console"
 
 
 def process_audio(
@@ -973,79 +944,84 @@ def process_audio(
     selected_text: str = "",
     mode_override: str = "",
     active_app_title: str = "",
+    target_window: Win32Window | None = None,
 ) -> None:
     status = status or NullStatus()
     total_start = time.perf_counter()
-    rms = wav_rms(path)
-    raw = ""
-    refined = ""
+    rms = 0.0
+    raw = refined = failure = ""
     timings: dict[str, float] = {}
     mode = resolve_refine_mode(config, active_app_title, mode_override)
+    stage = "识别"
     try:
-        status.set_state("processing", "Transcribing audio")
-        asr_start = time.perf_counter()
-        raw = transcribe(path, config)
-        asr_seconds = time.perf_counter() - asr_start
-        timings["asr"] = asr_seconds
-        print(f"Audio RMS: {rms:.6f}")
-        print(f"Raw: {raw}")
+        status.set_state("processing", "语音识别")
+        rms = wav_rms(path)
+        raw = transcribe(path, config, rms)
+        timings["asr"] = time.perf_counter() - total_start
+        print(f"Audio RMS: {rms:.6f}\nRaw: {raw}")
         if not raw:
-            print(f"Timing: asr={asr_seconds:.2f}s total={time.perf_counter() - total_start:.2f}s")
-            timings["total"] = time.perf_counter() - total_start
-            save_audio_diagnostic(path, config, rms, raw=raw, timings=timings)
-            status.set_state("ready", "No speech detected")
+            status.set_state("error", "未检测到语音")
             return
-        status.set_state("processing", "Correcting and formatting")
-        refine_start = time.perf_counter()
+        stage = "整理"
+        status.set_state("processing", {"ask": "思考中", "edit": "处理选区", "translate": "正在翻译"}
+                         .get(mode, "纠错与分段"))
+        start = time.perf_counter()
+        preview = mode == "ask"
         try:
-            refined = refine_text(
-                raw,
-                config,
-                selected_text=selected_text,
-                mode_override=mode,
-                active_app_title=active_app_title,
-            )
+            refined = refine_text(raw, config, selected_text, mode, active_app_title)
+            if mode == "edit":
+                edit, refined = split_edit_response(refined)
+                preview = not edit or not selected_text
         except Exception as exc:
-            if not config.refine_fallback_to_raw:
+            if selected_text or mode in {"edit", "ask", "translate", "translate_en"} or not config.refine_fallback_to_raw:
                 raise
-            print(f"Refine failed, falling back to raw ASR: {exc}")
-            refined = raw
-        refine_seconds = time.perf_counter() - refine_start
-        timings["refine"] = refine_seconds
-        status.set_state("processing", "Pasting result")
-        paste_start = time.perf_counter()
-        emit_text(refined, config)
-        paste_seconds = time.perf_counter() - paste_start
-        total_seconds = time.perf_counter() - total_start
-        timings["paste"] = paste_seconds
-        timings["total"] = total_seconds
-        save_audio_diagnostic(path, config, rms, raw=raw, refined=refined, timings=timings)
-        append_history_entry(
-            config,
-            {
-                "timestamp": datetime.now().isoformat(timespec="seconds"),
-                "mode": mode,
-                "active_app_title": active_app_title,
-                "selected_text": selected_text,
-                "raw": raw,
-                "refined": refined,
-                "timings": timings,
-                "rms": rms,
-            },
-        )
-        print(
-            "Timing: "
-            f"asr={asr_seconds:.2f}s "
-            f"refine={refine_seconds:.2f}s "
-            f"paste={paste_seconds:.2f}s "
-            f"total={total_seconds:.2f}s"
-        )
-        status.set_state("done", "Pasted to cursor")
+            failure = type(exc).__name__
+            refined = apply_text_mappings(raw, parse_key_value_entries(combined_glossary(config)))
+        timings["refine"] = time.perf_counter() - start
+        stage = "输出"
+        start = time.perf_counter()
+        if selected_text and not preview and config.paste_after_refine:
+            preview = (not target_window or get_active_window() != target_window
+                       or capture_selected_text() != selected_text)
+        if preview:
+            status.show_result(refined)
+            delivery = "结果已打开"
+        else:
+            delivery = emit_text(refined, config, target_window)
+        timings["paste"] = time.perf_counter() - start
+        if failure:
+            delivery = "纠错失败 · " + ("已发送原文" if delivery.startswith("Paste") else "已留原文")
+        status.set_state("done", delivery)
     except Exception as exc:
-        status.set_state("error", str(exc)[:64])
-        print(f"Failed: {exc}")
+        failure = type(exc).__name__
+        logging.warning("Pipeline %s: %s", stage, failure)
+        reason = {401: "密钥无效", 403: "无权限", 429: "请求受限"}.get(getattr(exc, "status_code", None))
+        if "Timeout" in failure:
+            reason = "超时"
+        if isinstance(exc, ValueError) and "MiMo upload" in str(exc):
+            reason = "录音过长"
+        status.set_state("error", stage + " · " + (reason or "失败，请重试"))
     finally:
-        path.unlink(missing_ok=True)
+        timings["total"] = time.perf_counter() - total_start
+        print("Timing:", " ".join(f"{k}={v:.2f}s" for k, v in timings.items()))
+        try:
+            save_audio_diagnostic(path, config, rms, raw=raw, refined=refined, timings=timings, error=failure)
+        except Exception as exc:
+            logging.warning("Diagnostic skipped: %s", type(exc).__name__)
+        try:
+            if raw:
+                append_history_entry(config, {
+                    "timestamp": datetime.now().isoformat(timespec="seconds"),
+                    "mode": mode, "active_app_title": active_app_title, "selected_text": selected_text,
+                    "raw": raw, "refined": refined, "timings": timings, "rms": rms,
+                    "error": failure, "asr": config.asr_model, "llm": config.llm_model,
+                })
+        except Exception as exc:
+            logging.warning("History skipped: %s", type(exc).__name__)
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            logging.warning("Temporary recording cleanup failed")
 
 
 def transcribe_file(path: Path, config: Config, mode_override: str = "") -> None:
@@ -1056,7 +1032,7 @@ def transcribe_file(path: Path, config: Config, mode_override: str = "") -> None
     timings: dict[str, float] = {}
     mode = resolve_refine_mode(config, mode_override=mode_override)
     asr_start = time.perf_counter()
-    raw = transcribe(path, config)
+    raw = transcribe(path, config, rms)
     asr_seconds = time.perf_counter() - asr_start
     timings["asr"] = asr_seconds
     print(f"Audio RMS: {rms:.6f}")
@@ -1092,120 +1068,146 @@ def transcribe_file(path: Path, config: Config, mode_override: str = "") -> None
 
 
 def record_once(seconds: float, config: Config) -> None:
+    target_window = get_active_window()
     recorder = Recorder()
-    recorder.start()
+    recorder.start(config.input_device)
     time.sleep(seconds)
     path = recorder.stop()
     if path:
-        process_audio(path, config)
+        process_audio(
+            path,
+            config,
+            active_app_title=target_window.title if target_window else "",
+            target_window=target_window,
+        )
 
 
 def run_hotkey_loop(config: Config) -> None:
-    status = StatusOverlay(config) if config.show_overlay else NullStatus()
-    recorder = Recorder(status)
-    work_queue: queue.Queue[AudioJob] = queue.Queue()
     stopped = threading.Event()
-    recording_context = {"selected_text": "", "mode_override": "", "active_app_title": ""}
-    status.set_state("ready", hotkey_hint(config))
-    if config.preload_asr and config.asr_provider in {"local", "funasr"}:
-        threading.Thread(target=preload_asr_model, args=(config, status), daemon=True).start()
+    busy = threading.Event()
+    commands = queue.SimpleQueue()
 
-    def worker() -> None:
+    def dispatch(action, value=None):
+        if action == "exit":
+            stopped.set()
+        elif not busy.is_set():
+            commands.put((action, value))
+
+    def preferences(**changes):
+        nonlocal config
+        config = save_preferences(config, **changes)
+        return config
+
+    if config.show_overlay:
+        status = StatusOverlay(
+            config, dispatch, preferences, lambda: read_history_entries(config)[-100:],
+            lambda: read_config_text(config.refine_glossary_file),
+            lambda text: atomic_write(resolve_config_path(config.refine_glossary_file), text),
+        )
+    else:
+        status = NullStatus()
+    recorder = Recorder(status)
+
+    def worker():
+        selection = mode = title = ""
+        target = None
+        if config.preload_asr and config.asr_provider in {"local", "funasr"}:
+            preload_asr_model(config, status)
         while not stopped.is_set():
             try:
-                job = work_queue.get(timeout=0.2)
+                action, value = commands.get(timeout=0.15)
             except queue.Empty:
                 continue
-            process_audio(
-                job.path,
-                config,
-                status,
-                selected_text=job.selected_text,
-                mode_override=job.mode_override,
-                active_app_title=job.active_app_title,
-            )
+            try:
+                if action == "cancel":
+                    if recorder.is_recording:
+                        recorder.cancel()
+                        status.set_state("done", "已取消录音")
+                elif action == "retry":
+                    if not recorder.is_recording:
+                        busy.set()
+                        status.set_state("processing", "重新整理")
+                        status.show_result(retry_history(config, value))
+                        status.set_state("done", "结果已打开")
+                elif recorder.is_recording:
+                    if action != "start":
+                        busy.set()
+                        path = recorder.stop()
+                        if path:
+                            process_audio(path, config, status, selection, mode, title, target)
+                elif action != "stop":
+                    target = get_active_window()
+                    title = target.title if target else ""
+                    selection = mode = ""
+                    if action == "edit":
+                        selection = capture_selected_text() if target else ""
+                        if target != get_active_window():
+                            status.set_state("error", "窗口已切换")
+                            continue
+                        mode = "edit" if selection else "ask"
+                    elif action == "translate":
+                        mode = "translate"
+                    label = {"ask": "语音提问", "edit": "选区指令", "translate": "语音翻译"}.get(mode, "正在听写")
+                    recorder.start(config.input_device, label)
+            except Exception as exc:
+                logging.warning("Command %s failed: %s", action, type(exc).__name__)
+                status.set_state("error", "重试失败" if action == "retry" else "请检查麦克风")
+            finally:
+                busy.clear()
+        recorder.cancel()
 
-    def start_recording(selected_text: str = "", mode_override: str = "") -> None:
-        if not recorder.is_recording:
-            recording_context["selected_text"] = selected_text
-            recording_context["mode_override"] = mode_override
-            recording_context["active_app_title"] = get_active_window_title()
-            recorder.start()
-            if selected_text:
-                status.set_state("recording", "Describe edit for selected text")
-
-    def stop_recording() -> None:
-        path = recorder.stop()
-        if path:
-            status.set_state("processing", "Queued")
-            work_queue.put(
-                AudioJob(
-                    path=path,
-                    selected_text=recording_context.get("selected_text", ""),
-                    mode_override=recording_context.get("mode_override", ""),
-                    active_app_title=recording_context.get("active_app_title", ""),
-                )
-            )
-        recording_context["selected_text"] = ""
-        recording_context["mode_override"] = ""
-        recording_context["active_app_title"] = ""
-
-    def toggle_recording() -> None:
-        if recorder.is_recording:
-            stop_recording()
-        else:
-            start_recording()
-
-    def toggle_edit_selection() -> None:
-        if recorder.is_recording:
-            stop_recording()
-            return
-        selected_text = capture_selected_text()
-        if not selected_text:
-            status.set_state("error", "No selected text")
-            print("No selected text captured.")
-            return
-        start_recording(selected_text=selected_text, mode_override="edit")
-
-    threading.Thread(target=worker, daemon=True).start()
-    registered: set[str] = set()
-    if config.hotkey_toggle:
-        keyboard.add_hotkey(config.hotkey_toggle, toggle_recording)
-        registered.add(config.hotkey_toggle)
-    if config.hotkey_start and config.hotkey_start not in registered:
-        keyboard.add_hotkey(config.hotkey_start, start_recording)
-        registered.add(config.hotkey_start)
-    if config.hotkey_stop and config.hotkey_stop not in registered:
-        keyboard.add_hotkey(config.hotkey_stop, stop_recording)
-        registered.add(config.hotkey_stop)
-    if config.hotkey_edit_selection and config.hotkey_edit_selection not in registered:
-        keyboard.add_hotkey(config.hotkey_edit_selection, toggle_edit_selection)
-        registered.add(config.hotkey_edit_selection)
-    keyboard.add_hotkey(config.hotkey_exit, stopped.set)
-    print(
-        "Ready. "
-        f"Start: {config.hotkey_start}; stop: {config.hotkey_stop}; "
-        f"toggle: {config.hotkey_toggle or 'disabled'}; exit: {config.hotkey_exit}"
-    )
-    status.run_until(stopped)
+    remove = shortcuts.install(config, dispatch, lambda: recorder.is_recording)
+    thread = threading.Thread(target=worker, daemon=True)
+    thread.start()
+    print(f"Ready. {hotkey_hint(config)}", flush=True)
+    try:
+        status.run_until(stopped)
+    finally:
+        stopped.set()
+        for unregister in remove:
+            unregister()
+        thread.join(timeout=1)
 
 
 def preload_asr_model(config: Config, status: NullStatus | StatusOverlay) -> None:
     try:
-        status.set_state("processing", f"Loading ASR {config.asr_model}")
+        status.set_state("processing", "模型加载中")
         start = time.perf_counter()
         load_asr_model(config)
         print(f"Timing: preload_asr={time.perf_counter() - start:.2f}s")
         status.set_state("ready", hotkey_hint(config))
     except Exception as exc:
-        print(f"Failed to preload ASR: {exc}")
-        status.set_state("error", f"ASR preload failed: {str(exc)[:42]}")
+        logging.warning("Preload failed: %s", type(exc).__name__)
+        status.set_state("error", "模型加载失败")
 
 
 def load_asr_model(config: Config) -> object:
     if config.asr_provider == "funasr":
         return get_funasr_model(config)
-    return get_local_whisper_model(config)
+    if config.asr_provider == "local":
+        return get_local_whisper_model(config)
+    raise ValueError("Online ASR requires a test recording")
+
+
+def self_test_asr(config: Config, sample: str) -> None:
+    if sample:
+        text = transcribe(Path(sample), config)
+        if not text:
+            raise RuntimeError("ASR returned no text")
+        print(text)
+    elif config.asr_provider in {"local", "funasr"}:
+        load_asr_model(config)
+    else:
+        raise ValueError("Online ASR: use --self-test-asr sample.wav")
+
+
+def self_test_ui(config: Config) -> None:
+    finished = threading.Event()
+    ui = StatusOverlay(config, None, None, lambda: [], lambda: "", None)
+    ui.set_state("processing", "界面自检")
+    ui.root.after(300, finished.set)
+    ui.run_until(finished)
+    print("overlay self-test ok")
 
 
 def app_base_dir() -> Path:
@@ -1239,9 +1241,10 @@ def main() -> None:
     parser.add_argument("--history", type=int, help="Print the last N history entries, then exit.")
     parser.add_argument("--retry-last", action="store_true", help="Re-run correction for the last history entry.")
     parser.add_argument("--diagnostics-last", action="store_true", help="Print the latest history diagnostics JSON.")
-    parser.add_argument("--self-test-asr", action="store_true", help="Load the local ASR model, then exit.")
+    parser.add_argument("--self-test-asr", nargs="?", const="", metavar="WAV", help="Test ASR; online requires a WAV.")
     parser.add_argument("--self-test-imports", action="store_true", help="Step through native ASR imports, then exit.")
     parser.add_argument("--self-test-startup", action="store_true", help="Load config and basic UI dependencies, then exit.")
+    parser.add_argument("--self-test-ui", action="store_true", help="Draw the overlay briefly without recording.")
     args = parser.parse_args()
     if args.history:
         print_history(config, args.history)
@@ -1249,13 +1252,15 @@ def main() -> None:
         retry_last_history(config, args.mode or "")
     elif args.diagnostics_last:
         print_last_diagnostics(config)
+    elif args.self_test_ui:
+        self_test_ui(config)
     elif args.self_test_startup:
         if config.show_overlay:
             import tkinter  # noqa: F401
         print("startup self-test ok")
-    elif args.self_test_asr:
+    elif args.self_test_asr is not None:
         start = time.perf_counter()
-        load_asr_model(config)
+        self_test_asr(config, args.self_test_asr)
         print(f"asr self-test ok: {time.perf_counter() - start:.2f}s")
     elif args.self_test_imports:
         print("import numpy...", flush=True)
@@ -1276,6 +1281,17 @@ def main() -> None:
     elif args.once:
         record_once(args.once, config)
     else:
+        kernel = ctypes.windll.kernel32
+        kernel.CreateMutexW.restype = ctypes.c_void_p
+        mutex = kernel.CreateMutexW(None, False, "Local\\KouScribe.Interactive")
+        if not mutex:
+            raise ctypes.WinError()
+        if kernel.GetLastError() == 183:
+            print("KouScribe is already running.")
+            return
+        if getattr(sys, "frozen", False) and config.show_overlay:
+            if kernel.GetConsoleProcessList((ctypes.c_uint * 2)(), 2) == 1:
+                ctypes.windll.user32.ShowWindow(kernel.GetConsoleWindow(), 0)
         run_hotkey_loop(config)
 
 
@@ -1286,6 +1302,11 @@ if __name__ == "__main__":
     except Exception as exc:
         if not _LOGGING_READY:
             setup_logging()
-        logging.exception("fatal startup error")
-        show_fatal_error(exc, log_path)
-        raise
+        logging.error("Application error: %s", type(exc).__name__)
+        if len(sys.argv) == 1:
+            show_fatal_error(exc, log_path)
+        else:
+            print(f"Command failed: {type(exc).__name__}", file=sys.stderr)
+            if isinstance(exc, ValueError) and str(exc).startswith("Online ASR:"):
+                print(str(exc), file=sys.stderr)
+        sys.exit(1)

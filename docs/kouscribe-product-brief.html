@@ -1476,7 +1476,7 @@
           </div>
           <ul class="hero-facts">
             <li><i data-lucide="timer"></i>实测完整流程约 8.98 秒</li>
-            <li><i data-lucide="badge-check"></i>13 项自动化测试通过</li>
+            <li><i data-lucide="badge-check"></i>40 项自动化测试通过</li>
             <li><i data-lucide="monitor-down"></i>Windows EXE 可分发</li>
           </ul>
         </div>
@@ -1490,18 +1490,18 @@
             <p class="kicker">01 / 一分钟看懂</p>
             <h2>从“说话”到“可直接使用的文字”</h2>
           </div>
-          <p class="section-summary">非技术用户只需要记住一个键：按 <strong>F8</strong> 开始说，再按一次结束。系统会完成录音、识别、纠错、排版和粘贴。</p>
+          <p class="section-summary">只需要记住一个键：按 <strong>右 Alt</strong> 开始说，再按一次结束。系统会完成录音、识别、纠错、排版和粘贴。</p>
         </div>
 
         <div class="demo-layout reveal">
           <div class="demo-steps">
             <div class="demo-step active" data-demo-step="0">
               <span class="step-index">1</span>
-              <div><h3>按 F8，说出想法</h3><p>悬浮窗和音量波形明确告诉用户“正在听”。</p></div>
+              <div><h3>按右 Alt，说出想法</h3><p>底部悬浮条显示实时音量和录音时长。</p></div>
             </div>
             <div class="demo-step" data-demo-step="1">
               <span class="step-index">2</span>
-              <div><h3>按 F8，结束录音</h3><p>程序自动进入处理状态，无需手动上传文件。</p></div>
+              <div><h3>再按右 Alt，结束录音</h3><p>动态进度条区分语音识别和文字整理阶段。</p></div>
             </div>
             <div class="demo-step" data-demo-step="2">
               <span class="step-index">3</span>
@@ -1588,7 +1588,7 @@
           <article class="capability reveal"><span class="capability-icon"><i data-lucide="braces"></i></span><h3>编程术语识别</h3><p>通过术语表保留 Git、Python、API、JSON、commit 等中英文技术词。</p></article>
           <article class="capability reveal"><span class="capability-icon"><i data-lucide="clipboard-paste"></i></span><h3>自动粘贴到光标</h3><p>处理完成后自动复制并粘贴，无需在多个窗口之间手动搬运文本。</p></article>
           <article class="capability reveal"><span class="capability-icon"><i data-lucide="panel-top"></i></span><h3>按应用自动切模式</h3><p>识别当前窗口标题：IDE 偏代码，微信偏聊天，Outlook 偏邮件。</p></article>
-          <article class="capability reveal"><span class="capability-icon"><i data-lucide="text-select"></i></span><h3>语音编辑选中文本</h3><p>选中已有文字后按 F7，说“改得正式一点”或“压缩成三点”，即可应用修改。</p></article>
+          <article class="capability reveal"><span class="capability-icon"><i data-lucide="text-select"></i></span><h3>语音编辑与提问</h3><p>选中文字，按右 Alt + 空格，说“改得正式一点”。再按右 Alt 完成。提问时答案单独显示。</p></article>
           <article class="capability reveal"><span class="capability-icon"><i data-lucide="history"></i></span><h3>历史与诊断</h3><p>可保存识别原文、最终文本、各阶段耗时和音频 RMS，方便定位问题。</p></article>
           <article class="capability reveal"><span class="capability-icon"><i data-lucide="package-check"></i></span><h3>可打包分发</h3><p>Windows EXE 包含运行依赖；解压、配置 key 后即可使用，并保留本地 ASR 回退能力。</p></article>
         </div>
@@ -1658,7 +1658,7 @@
           <div class="architecture-layer">
             <div class="layer-label"><div><strong>交互层</strong><span>用户可以直接感知</span></div></div>
             <div class="layer-items">
-              <div class="layer-item"><strong>全局热键</strong><span>F8 输入 / F7 编辑 / F9 退出</span></div>
+              <div class="layer-item"><strong>右 Alt 听写</strong><span>加空格提问或编辑，加右 Shift 翻译</span></div>
               <div class="layer-item"><strong>悬浮状态窗</strong><span>Ready / Listening / Processing / Done</span></div>
               <div class="layer-item"><strong>自动粘贴</strong><span>剪贴板与当前光标协作</span></div>
               <div class="layer-item"><strong>应用感知</strong><span>按窗口标题切换输出模式</span></div>
@@ -1728,15 +1728,15 @@
           <p class="section-summary">发布前同时检查代码逻辑、Windows 运行依赖、真实模型接口、真实音频流程、隐私文件和 Git 提交内容，减少“本机能用，换电脑闪退”的问题。</p>
         </div>
         <div class="quality-gates reveal">
-          <article class="gate" data-index="01"><i data-lucide="test-tube-2"></i><h3>13 项单元测试</h3><p>覆盖配置、术语映射、输出模式和 MiMo ASR 请求格式。</p></article>
+          <article class="gate" data-index="01"><i data-lucide="test-tube-2"></i><h3>40 项自动化测试</h3><p>覆盖组合键、选区保护、录音异常、界面、术语和 MiMo 请求格式。</p></article>
           <article class="gate" data-index="02"><i data-lucide="file-check-2"></i><h3>编译检查</h3><p>确认 Python 源码无语法错误，可被正常加载。</p></article>
           <article class="gate" data-index="03"><i data-lucide="package-open"></i><h3>EXE 启动与导入</h3><p>验证打包程序和原生依赖在 Windows 下能够加载。</p></article>
           <article class="gate" data-index="04"><i data-lucide="audio-waveform"></i><h3>真实音频回归</h3><p>使用问题音频跑完整 ASR、纠错和诊断流程。</p></article>
           <article class="gate" data-index="05"><i data-lucide="shield-check"></i><h3>敏感信息扫描</h3><p>确认 Git diff 与公开 zip 不包含 Key 和私人数据。</p></article>
         </div>
         <div class="release-banner reveal">
-          <div><strong>当前版本已完成 GitHub 推送与 Windows 分发包验证</strong><p>最新集成包含小米 MiMo Token Plan ASR，并保留本地 ASR 回退路径。</p></div>
-          <span class="release-status"><i data-lucide="git-commit-horizontal"></i>a4aa294</span>
+          <div><strong>桌面版新增语音提问、翻译与本地设置</strong><p>支持小米 MiMo Token Plan 识别，也可手动切换到本地 Whisper。</p></div>
+          <span class="release-status"><i data-lucide="git-commit-horizontal"></i>0.2.0</span>
         </div>
       </div>
     </section>
@@ -1765,7 +1765,7 @@
         <div class="reveal">
           <p class="kicker">10 / 对外宣讲摘要</p>
           <h2>让表达的速度，接近思考的速度</h2>
-          <p>KouScribe（口述栈）把语音识别、上下文纠错、技术术语和桌面输入整合成一条简单链路。用户不需要理解 ASR、LLM 或 API，只需要按 F8，说出想法，再按一次 F8。</p>
+          <p>KouScribe（口述栈）把语音识别、纠错、技术术语和桌面输入连在一起。按右 Alt，说出想法，再按一次右 Alt。</p>
           <div class="hero-actions">
             <a class="primary-action" href="#experience"><i data-lucide="rotate-ccw"></i>回看产品演示</a>
             <a class="secondary-action" href="#architecture"><i data-lucide="network"></i>查看技术方案</a>
@@ -1774,7 +1774,7 @@
         <aside class="talk-track reveal">
           <h3>建议的 3 分钟现场演示</h3>
           <ol>
-            <li>先展示悬浮窗，按 F8 说一句包含 Git / Python / API 的话。</li>
+            <li>先展示悬浮窗，按右 Alt 说一句包含 Git / Python / API 的话。</li>
             <li>让结果自动进入聊天框或代码编辑器，强调无需复制粘贴。</li>
             <li>展示 Raw ASR 与最终文字，解释“听清”和“写好”是两个阶段。</li>
             <li>最后展示同一录音的新旧 ASR 对比和 8.98 秒实测数据。</li>

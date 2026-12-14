@@ -1,6 +1,6 @@
 # KouScribe（口述栈）
 
-KouScribe（口述栈）是一个面向中文口语化编程和日常输入的轻量语音输入工具。它会录音、本地 ASR 转写、调用 LLM 纠错格式化，然后复制并粘贴到当前光标位置。
+KouScribe（口述栈）是一个面向中文口语化编程和日常输入的 Windows 工具。它支持本地或在线转写、纠错分段、语音提问、翻译和自动粘贴。详见 [0.2 体验与技术方案](docs/desktop-0.2.md)。
 
 对外宣讲与产品技术方案页面：
 
@@ -12,11 +12,13 @@ docs/kouscribe-product-brief.html
 
 ## 功能
 
-- `F8`：开始/停止录音，并把结果粘贴到当前输入框
-- `F7`：编辑当前选中文本。先选中文本，按 `F7`，说编辑要求，再按 `F7` 应用
+- `右 Alt`：点按一次开始，再点按一次结束。不要按住说话
+- `右 Alt + 空格`：选中文字后说“改成正式语气”或“解释这个词”；无选区时直接提问。松开组合键开始，再点按右 Alt 完成
+- `右 Alt + 右 Shift`：开始翻译，点按右 Alt 完成。默认译成英语
+- `Esc`：录音期间放弃本次录音
 - `F9`：退出程序
-- 悬浮窗显示 Ready / Listening / Processing / Done
-- 录音时显示音量条，处理时显示进度状态
+- 屏幕下方可拖动的悬浮条显示实时音量、时长、识别和整理阶段；麦克风按钮可开始或停止，录音时右侧 × 可取消
+- 点齿轮打开设置，可试音、更换麦克风、选择风格和翻译目标、保存术语、查看或重试历史
 - 支持纠错、补标点、按语义分段
 - 支持输出模式：普通、聊天、正式、邮件、笔记、代码、英文翻译
 - 支持业务术语表、错词映射和语音快捷短语
@@ -26,23 +28,26 @@ docs/kouscribe-product-brief.html
 
 ## 快速运行
 
-源码运行：
+首次使用：关闭占用右 Alt 的其他语音工具，解压整个分发包，在 `kouscribe.exe` 旁放置自己的 `.env`。可从 `.env.example` 开始（本地 Whisper），或用 `env.mimo-token-plan.example`（小米语音和商汤文字分别填 Key）。不填文字模型 Key 时仅做转写、术语替换和模板展开，无法提问、编辑和翻译。
+
+源码运行（在仓库根目录，Python 3.10 x64）：
 
 ```powershell
-cd E:\jhr\typeless-lite
+py -3.10 -m venv .venv310
+.\.venv310\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv310\Scripts\python.exe app.py
 ```
 
 打包版运行：
 
 ```powershell
-E:\jhr\typeless-lite\dist-cxfreeze\kouscribe\kouscribe.exe
+.\kouscribe.exe
 ```
 
 如果程序一闪而过，运行调试脚本：
 
 ```powershell
-E:\jhr\typeless-lite\dist-cxfreeze\kouscribe\run_kouscribe_debug.bat
+.\run_kouscribe_debug.bat
 ```
 
 调试脚本会保留窗口，并输出 `kouscribe.log`。
@@ -54,22 +59,28 @@ E:\jhr\typeless-lite\dist-cxfreeze\kouscribe\run_kouscribe_debug.bat
 ```env
 LLM_BASE_URL=https://token.sensenova.cn/v1
 LLM_API_KEY=你的模型服务 key
-LLM_MODEL=deepseek-v4-flash
+LLM_MODEL=sensenova-6.8-flash-lite
+LLM_REASONING_EFFORT=none
 ```
 
-`.env` 是私人配置，不能提交到 GitHub。
+`.env` 是私人配置，不能提交到 GitHub。非上述模型请先留空 `LLM_REASONING_EFFORT`。该选项仅影响听写整理，不影响提问、编辑与翻译。
 
 ## 热键
 
 ```env
 HOTKEY_START=
 HOTKEY_STOP=
-HOTKEY_TOGGLE=f8
-HOTKEY_EDIT_SELECTION=f7
+HOTKEY_TOGGLE=right alt
+HOTKEY_EDIT_SELECTION=right alt+space
+HOTKEY_TRANSLATE=right alt+right shift
 HOTKEY_EXIT=f9
+TRANSLATE_TARGET=英语
+INPUT_DEVICE=
 ```
 
-默认使用 `F8` 作为开始/停止，`F7` 编辑选中文本，`F9` 退出。
+升级时已有的 `.env` 优先。修改上述热键后重启，设置页「快捷键」可核对。需要独立的开始、停止键时，将 `HOTKEY_TOGGLE` 置空，再填 `HOTKEY_START` 和 `HOTKEY_STOP`。右 Alt 专用于口述栈，依赖 AltGr 输入特殊字符的键盘建议改用 F8、F7 等并清空不需要的组合键。
+
+听写结果出来时，若已切换窗口，默认只复制，可回到原窗口按 `Ctrl+V`；同一窗口使用当时的光标位置。选区编辑会复核窗口和选中的文字，发生变化时仅预览。若应用不支持 Ctrl+C，将无法捕获选区。请勿在密码框或敏感内容上使用。
 
 ## ASR 配置
 
@@ -151,6 +162,7 @@ chat
 formal
 email
 notes
+prompt
 code
 translate_en
 ```
@@ -196,7 +208,7 @@ HTTP
 - 只写一个词：告诉 LLM 这是常用技术词，优先保留或修正成这个词
 - 写 `错词=正确词`：强制把常见误识别改成正确写法
 
-改完 `glossary.txt` 后需要重启程序。
+设置页「术语表」编辑的是这个文件，保存后下次请求生效，无须重启。内联 `REFINE_GLOSSARY` 仍可在 `.env` 单独配置。
 
 ## 快捷短语
 
@@ -213,7 +225,7 @@ SNIPPETS_FILE=snippets.txt
 插入签名=谢谢。\n张三
 ```
 
-说“插入日报”时会直接输出配置好的模板。
+整句说“插入日报”或“帮我插入日报模板”时会直接输出模板；在较长段落中提及模板不会丢弃上下文。
 
 ## App 自动模式
 
@@ -221,13 +233,14 @@ SNIPPETS_FILE=snippets.txt
 APP_PROFILE_RULES=Code=code;Visual Studio=code;Cursor=code;PyCharm=code;IDEA=code;微信=chat;WeChat=chat;Outlook=email
 ```
 
-当当前窗口标题包含 `Code`、`Cursor`、`PyCharm` 等关键字时，会自动偏向 `code` 模式；微信偏向 `chat`，Outlook 偏向 `email`。
+在 `auto` 模式下按标题顺序匹配第一条规则。用编程助手时建议在「输入」选择「编程需求」或把 `Codex=prompt;Cursor=prompt;` 放在规则最前面。口述函数体时选「口述代码」。
 
 ## 历史和诊断
 
 ```env
 SAVE_HISTORY=1
 HISTORY_FILE=history.jsonl
+HISTORY_DAYS=0
 SAVE_AUDIO=1
 SAVE_AUDIO_DIR=recordings
 ```
@@ -250,7 +263,7 @@ SAVE_AUDIO_DIR=recordings
 .\.venv310\Scripts\python.exe app.py --diagnostics-last
 ```
 
-每次录音后会在 `recordings` 目录保存 `.wav` 和同名 `.txt`。`.txt` 包含 RMS 音量、ASR 原文、纠错后文本和各阶段耗时。
+启用 `SAVE_AUDIO` 后，录音和诊断（含识别失败）保存为 `.wav` 和同名 `.txt`，可用于排查麦克风或 ASR 问题。历史可能含窗口标题、选区、原文和整理结果。历史天数 0 不限，非零时在写入新历史时清理过期记录，不清理录音。关闭保存不删除已有文件。在线 ASR 会发送音频；在线文字模型会接收转写及相应模式下的选区和术语。试音不保存、不上传。
 
 ## 自检和测试
 
@@ -272,9 +285,10 @@ SAVE_AUDIO_DIR=recordings
 打包版自检：
 
 ```powershell
-.\dist-cxfreeze\kouscribe\kouscribe.exe --self-test-startup
-.\dist-cxfreeze\kouscribe\kouscribe.exe --self-test-imports
-.\dist-cxfreeze\kouscribe\kouscribe.exe --self-test-asr
+.\kouscribe.exe --self-test-startup
+.\kouscribe.exe --self-test-ui
+.\kouscribe.exe --self-test-imports
+.\kouscribe.exe --self-test-asr .\sample.wav
 ```
 
 ## 打包
@@ -288,10 +302,10 @@ SAVE_AUDIO_DIR=recordings
 输出目录：
 
 ```text
-E:\jhr\typeless-lite\dist-cxfreeze\kouscribe
+artifacts\release-时间戳\kouscribe
 ```
 
-发给别人时压缩整个 `dist-cxfreeze\kouscribe` 文件夹。对方解压后，把 `.env.example` 复制成 `.env`，填自己的 `LLM_API_KEY`，然后运行 `kouscribe.exe`。
+只压缩新构建的干净文件夹，切勿压缩已使用的安装目录。首次打包没有模型时去掉 `-SkipModelDownload`，脚本会下载默认的 base 模型。在线自检必须指定非静音 WAV；本地不传 WAV 时只加载模型。
 
 ## 安全
 

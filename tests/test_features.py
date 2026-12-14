@@ -1,8 +1,12 @@
 import os
 import tempfile
 import unittest
+from contextlib import ExitStack, redirect_stdout
+from dataclasses import replace
+from io import StringIO
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from app import (
     APP_DISPLAY_NAME,
@@ -17,6 +21,7 @@ from app import (
     build_system_prompt,
     combined_glossary,
     configured_snippets,
+    emit_text,
     extract_transcription_text,
     find_snippet,
     make_asr_client,
@@ -138,6 +143,51 @@ class FeatureConfigTests(unittest.TestCase):
             audio = Path(tmp) / "sample.wav"
             audio.write_bytes(b"RIFF-test")
             self.assertEqual(audio_data_url(audio), "data:audio/wav;base64,UklGRi10ZXN0")
+
+
+class OutputDeliveryTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.config = replace(Config.from_env(), copy_after_refine=True, paste_after_refine=True)
+        self.target = SimpleNamespace(handle=1, title="Editor")
+        self.other_window = SimpleNamespace(handle=2, title="Editor")
+        stack = ExitStack()
+        self.addCleanup(stack.close)
+        stack.enter_context(redirect_stdout(StringIO()))
+        self.active_window = stack.enter_context(patch("app.get_active_window"))
+        self.clipboard_copy = stack.enter_context(patch("app.pyperclip.copy"))
+        self.hotkey = stack.enter_context(patch("app.pyautogui.hotkey"))
+
+    def test_paste_to_original_window_uses_clipboard_even_in_paste_only_mode(self) -> None:
+        self.active_window.return_value = self.target
+        config = replace(self.config, copy_after_refine=False)
+        self.assertEqual(emit_text("result", config, self.target), "Paste sent to original window")
+        self.clipboard_copy.assert_called_once_with("result")
+        self.hotkey.assert_called_once_with("ctrl", "v")
+
+    def test_other_window_with_same_title_only_gets_clipboard_fallback(self) -> None:
+        self.active_window.return_value = self.other_window
+        self.assertEqual(emit_text("result", self.config, self.target), "Original window not active. Copied.")
+        self.clipboard_copy.assert_called_once_with("result")
+        self.hotkey.assert_not_called()
+
+    def test_window_change_during_clipboard_write_skips_paste(self) -> None:
+        self.active_window.side_effect = [self.target, self.other_window]
+        self.assertEqual(emit_text("result", self.config, self.target), "Original window not active. Copied.")
+        self.clipboard_copy.assert_called_once_with("result")
+        self.hotkey.assert_not_called()
+
+    def test_missing_target_in_paste_only_mode_uses_console(self) -> None:
+        config = replace(self.config, copy_after_refine=False)
+        self.assertEqual(emit_text("result", config), "Original window not active. See console.")
+        self.clipboard_copy.assert_not_called()
+        self.hotkey.assert_not_called()
+
+    def test_copy_only_mode_does_not_check_window_or_send_paste(self) -> None:
+        config = replace(self.config, paste_after_refine=False)
+        self.assertEqual(emit_text("result", config), "Copied to clipboard")
+        self.clipboard_copy.assert_called_once_with("result")
+        self.active_window.assert_not_called()
+        self.hotkey.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -33,13 +33,12 @@ if (-not $SkipModelDownload) {
     if ($LASTEXITCODE -ne 0) { throw "ASR model download failed" }
 }
 
-if (Test-Path "dist-cxfreeze") {
-    Remove-Item -LiteralPath "dist-cxfreeze" -Recurse -Force
-}
+$release = Join-Path $PSScriptRoot ("artifacts\release-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
+$env:KOUSCRIBE_BUILD_DIR = Join-Path $release "kouscribe"
 
 & $venvPython .\setup_cxfreeze.py build_exe
 if ($LASTEXITCODE -ne 0) { throw "cx_Freeze build failed" }
 
 Write-Host ""
-Write-Host "Built: $PSScriptRoot\dist-cxfreeze\kouscribe\kouscribe.exe"
+Write-Host "Built: $env:KOUSCRIBE_BUILD_DIR\kouscribe.exe"
 Write-Host "Copy .env.example to .env next to the EXE and fill in your own API key."

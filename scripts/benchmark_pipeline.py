@@ -71,7 +71,7 @@ def main() -> None:
         required=True,
         help="Audio case as path.wav or path.wav|expected text. Can be repeated.",
     )
-    parser.add_argument("--models", default="small", help="Comma-separated faster-whisper models.")
+    parser.add_argument("--models", default="", help="ASR model IDs; defaults to the configured model.")
     parser.add_argument("--language", default=None)
     parser.add_argument("--skip-refine", action="store_true")
     parser.add_argument("--csv", default="")
@@ -81,7 +81,7 @@ def main() -> None:
     load_dotenv(app_base_dir() / ".env")
     base_config = Config.from_env()
     cases = [parse_case(item) for item in args.case]
-    models = [item.strip() for item in args.models.split(",") if item.strip()]
+    models = [item.strip() for item in args.models.split(",") if item.strip()] or [base_config.asr_model]
 
     rows = []
     for model in models:
@@ -94,14 +94,22 @@ def main() -> None:
 
             total_start = time.perf_counter()
             asr_start = time.perf_counter()
-            raw = transcribe(audio_path, config)
+            error = ""
+            try:
+                raw = transcribe(audio_path, config)
+            except Exception as exc:
+                raw = ""
+                error = "asr:" + type(exc).__name__
             asr_seconds = time.perf_counter() - asr_start
 
             refined = ""
             refine_seconds = 0.0
             if not args.skip_refine and raw:
                 refine_start = time.perf_counter()
-                refined = refine_text(raw, config)
+                try:
+                    refined = refine_text(raw, config)
+                except Exception as exc:
+                    error = "llm:" + type(exc).__name__
                 refine_seconds = time.perf_counter() - refine_start
 
             total_seconds = time.perf_counter() - total_start
@@ -109,6 +117,8 @@ def main() -> None:
                 "audio": str(audio_path),
                 "duration_s": round(duration, 3),
                 "model": model,
+                "provider": config.asr_provider,
+                "error": error,
                 "language": config.asr_language,
                 "asr_s": round(asr_seconds, 3),
                 "refine_s": round(refine_seconds, 3),
@@ -117,8 +127,8 @@ def main() -> None:
                 "expected": expected,
                 "raw": raw,
                 "refined": refined,
-                "raw_cer": None if not expected else round(cer(expected, raw), 4),
-                "refined_cer": None if not expected or not refined else round(cer(expected, refined), 4),
+                "raw_cer": None if not normalize_text(expected) else round(cer(expected, raw), 4),
+                "refined_cer": None if not normalize_text(expected) or not refined else round(cer(expected, refined), 4),
             }
             rows.append(row)
             print(json.dumps(row, ensure_ascii=False, indent=2))
@@ -135,6 +145,8 @@ def main() -> None:
         json_path = Path(args.json)
         json_path.parent.mkdir(parents=True, exist_ok=True)
         json_path.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+    if any(row["error"] for row in rows):
+        sys.exit(1)
 
 
 if __name__ == "__main__":
