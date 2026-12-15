@@ -1,4 +1,4 @@
-"""Display identity; the legacy executable and private data paths stay stable."""
+"""Luozhi display identity and packaged UI assets."""
 
 import sys
 from pathlib import Path

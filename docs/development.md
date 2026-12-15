@@ -15,7 +15,7 @@
 | `scripts/` | 下载 Whisper 权重、按阶段跑 WAV 基准 | 报告含文本和路径，放在 `artifacts/`，不要提交 |
 | `build_cxfreeze.ps1`、`setup_cxfreeze.py` | 独立构建环境和资源清单 | 核对指定模型、模板、Qt 资源和隐私文件 |
 
-程序沿用 `kouscribe.exe`、`kouscribe.log` 和旧版 Windows 互斥量，避免升级后与旧程序同时占用热键。新代码优先用 `app_base_dir()` 解析运行目录，不依赖启动时的工作目录。
+程序使用 `Luozhi.exe`、`luozhi.log` 和独立的 Windows 互斥量。升级前先退出旧版，避免两代程序同时监听热键。用 `app_base_dir()` 解析运行目录，不依赖启动时的工作目录。
 
 ## 数据流与线程
 
@@ -38,7 +38,7 @@ flowchart TD
   N --> O[移除临时 WAV]
 ```
 
-- `AltGestures` 只在组合键松开时派发命令。钩子和音频回调不能等待网络；`Recorder` 回调复制音频帧并限频发布电平。
+- `AltGestures` 按物理键位匹配按下和释放，避免 Shift 改变字符名造成残留。开始新一轮右 Alt 操作时只复核上次残留的键；全部松开才派发组合键命令。钩子和音频回调不能等待网络；`Recorder` 回调复制音频帧并限频发布电平。
 - `run_hotkey_loop` 中的工作线程串行处理录音、识别、写回及历史重试。桌面层通过队列接收状态；Qt 定时器驱动显示，不由工作线程直接修改 QML。
 - `Config` 是不可变快照。`save_preferences` 只替换指定配置项，保留其他行；同目录临时文件写完后原子替换。`.env`、历史和词库是用户数据，不能从构建目录覆盖。
 - `transcribe` 路由本地 Whisper、FunASR、兼容转写或 MiMo 音频请求。在线识别必须有显式地址；不允许地址缺失时向独立文字服务发送音频。异常对象不能转成字符串粘贴。
@@ -88,13 +88,13 @@ $python = py -3.10 -c "import sys; print(sys.executable)"
 
 下载脚本使用 Systran 的模型名（例如 `base`、`small`）。已备好模型时可使用 `-SkipModelDownload`。它不等于“禁用模型”：若模型目录存在，打包指定模型；没有目录时不附带权重。需要离线使用时务必确认目录存在并通过下面的离线自检。非 base 模型还需在使用时把 `ASR_MODEL` 改成相同名称。脚本不改系统代理或镜像地址。
 
-输出在 `artifacts\release-时间戳\kouscribe\`。在新生成的目录运行：
+输出在 `artifacts\release-时间戳\luozhi\`。在新生成的目录运行：
 
 ```powershell
-.\kouscribe.exe --self-test-startup
-.\kouscribe.exe --self-test-imports
-.\kouscribe.exe --self-test-ui
-.\kouscribe.exe --self-test-asr
+.\Luozhi.exe --self-test-startup
+.\Luozhi.exe --self-test-imports
+.\Luozhi.exe --self-test-ui
+.\Luozhi.exe --self-test-asr
 ```
 
 最后一条在本地模式加载模型，未预置可能下载；在线模式需另给 `.\sample.wav`。打包后的测试会产生日志，请使用测试副本。发布前核对：

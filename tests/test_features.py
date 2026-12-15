@@ -82,7 +82,7 @@ class FeatureConfigTests(unittest.TestCase):
     def test_branding_constants(self) -> None:
         self.assertEqual(APP_NAME, "Luozhi")
         self.assertEqual(APP_NAME_CN, "落纸")
-        self.assertEqual(APP_SLUG, "kouscribe")
+        self.assertEqual(APP_SLUG, "luozhi")
         self.assertIn("Luozhi", APP_DISPLAY_NAME)
 
     def test_online_asr_config(self) -> None:

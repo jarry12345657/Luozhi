@@ -13,14 +13,14 @@ include_files = [
     (".env.example", ".env.example"),
     ("env.online-asr.example", "env.online-asr.example"),
     ("env.mimo-token-plan.example", "env.mimo-token-plan.example"),
-    ("run_kouscribe_debug.bat", "run_kouscribe_debug.bat"),
+    ("run_luozhi_debug.bat", "run_luozhi_debug.bat"),
 ]
 # Never copy an entire development directory: it may contain other models or personal data.
 for pattern in ("Panel.qml", "Bar.qml", "landscape.png", "luozhi.svg", "luozhi.ico", "tray.png", "icons/*.svg", "icons/LICENSE"):
     for asset in (ROOT / "ui").glob(pattern):
         include_files.append((str(asset), str(asset.relative_to(ROOT))))
 
-model_name = os.getenv("KOUSCRIBE_BUILD_MODEL", "base")
+model_name = os.getenv("LUOZHI_BUILD_MODEL", "base")
 model = ROOT / "models" / f"faster-whisper-{model_name}"
 if model.is_dir():
     required = ("config.json", "model.bin", "tokenizer.json")
@@ -34,7 +34,9 @@ if model.is_dir():
 
 
 build_exe_options = {
-    "build_exe": os.getenv("KOUSCRIBE_BUILD_DIR", "build/kouscribe"),
+    "build_exe": os.getenv("LUOZHI_BUILD_DIR", "build/luozhi"),
+    # Keep local checkout names and user paths out of packaged tracebacks.
+    "replace_paths": [("*", ".")],
     "include_files": include_files,
     "packages": [
         "faster_whisper",
@@ -53,8 +55,8 @@ build_exe_options = {
 
 setup(
     name="Luozhi",
-    version="0.3.2",
+    version="0.3.3",
     description="Luozhi voice input tool",
     options={"build_exe": build_exe_options},
-    executables=[Executable("app.py", target_name="kouscribe.exe", icon="ui/luozhi.ico")],
+    executables=[Executable("app.py", target_name="Luozhi.exe", icon="ui/luozhi.ico")],
 )

@@ -18,8 +18,9 @@
 在程序目录编辑 UTF-8 的 `.env`，改完按 F9 退出后重启。界面中的「保存设置」立即更新相关项目，不需要重启。系统环境变量优先于同名文件项。不要把密钥写进源码、模板、词典或截图。
 
 - 默认识别是本地 Whisper。三个公开模板分别是 `.env.example`、`env.mimo-token-plan.example`、`env.online-asr.example`。**选其中一个**复制成 `.env`，不要把三份拼到一起。
-- 从旧版升级时先备份 `.env`、词典、快捷短语、历史和有保留需要的录音。用新的完整文件夹，不要把旧版 `lib`、`ui` 混进去。把需要的私人文件放回新目录，检查旧的自定义绝对路径，重建快捷方式。
-- 桌面界面默认 Qt Quick。图形兼容问题可尝试 `KOUSCRIBE_UI=tk` 回到精简界面。`SHOW_OVERLAY=0` 会同时关闭悬浮条和托盘界面，通常保持 `1`。
+- 从旧版升级时先退出所有旧实例，备份 `.env`、词典、快捷短语、历史和录音。把私人文件放在新版 `Luozhi.exe` 旁，核对自定义绝对路径，重建快捷方式。不要混用两版的 `lib` 或 `ui`，也不要同时运行两版程序。
+- 从 0.3.3 起程序统一使用 `Luozhi.exe` 和 `luozhi.log`，自定义的界面设置请使用 `LUOZHI_UI`。模型、密钥和热键的配置项无需更名。
+- 桌面界面默认 Qt Quick。图形兼容问题可尝试 `LUOZHI_UI=tk` 回到精简界面。`SHOW_OVERLAY=0` 会同时关闭悬浮条和托盘界面，通常保持 `1`。
 
 ## 选择语音和文字模型
 
@@ -142,29 +143,30 @@ HOTKEY_EXIT=f9
 
 | 现象 | 建议操作 |
 | --- | --- |
-| 双击后不见窗口 | 先看隐藏托盘，确认没有另一个实例。若确实退出，在原目录运行 `run_kouscribe_debug.bat`，查看 `kouscribe.log`。不要直接公开完整输出。 |
+| 双击后不见窗口 | 先看隐藏托盘，确认没有另一个实例。若确实退出，在原目录运行 `run_luozhi_debug.bat`，查看 `luozhi.log`。不要直接公开完整输出。 |
+| 右 Alt 无反应 | 松开其他键，在记事本里单击并松开右 Alt。检查托盘菜单、快捷键设置及其他占用组合键的软件。若仍无反应，先从托盘退出，再启动 `Luozhi.exe`。 |
 | 提示缺少 DLL、资源、Qt | 重新完整解压，确认 `lib` 和 `ui` 在 EXE 旁。先跑下面三项自检。 |
 | 没有声音或识别为空 | 检查系统权限、选定输入设备和静音键。用短句在安静环境重试。 |
 | 识别失败、密钥无效或超时 | 核对区域、地址、Key、模型权限和网络。先用本地模式排除录音问题。 |
 | 一直只有基础清理 | 检查文字密钥与整理预算；超时会自动回退。历史页可比较识别和整理耗时。 |
 | 结果只复制不粘贴 | 检查粘贴开关、是否换了窗口、目标是否能手动 Ctrl+V。不要在管理员窗口或密码框试。 |
 
-在 EXE 所在目录运行；源码版把 `.\kouscribe.exe` 换成 `.\.venv310\Scripts\python.exe app.py`：
+在 EXE 所在目录运行；源码版把 `.\Luozhi.exe` 换成 `.\.venv310\Scripts\python.exe app.py`：
 
 ```powershell
-.\kouscribe.exe --self-test-startup
-.\kouscribe.exe --self-test-imports
-.\kouscribe.exe --self-test-ui
+.\Luozhi.exe --self-test-startup
+.\Luozhi.exe --self-test-imports
+.\Luozhi.exe --self-test-ui
 ```
 
 下列命令按需选用，先准备一段可公开的 16 位 PCM WAV。在线模式可能上传文件、消耗额度。`--transcribe-file` 不粘贴，但会遵循历史和诊断开关。历史、诊断输出可能含私人内容。
 
 ```powershell
-.\kouscribe.exe --self-test-asr .\sample.wav
-.\kouscribe.exe --transcribe-file .\sample.wav --mode plain
-.\kouscribe.exe --history 5
-.\kouscribe.exe --diagnostics-last
-.\kouscribe.exe --retry-last
+.\Luozhi.exe --self-test-asr .\sample.wav
+.\Luozhi.exe --transcribe-file .\sample.wav --mode plain
+.\Luozhi.exe --history 5
+.\Luozhi.exe --diagnostics-last
+.\Luozhi.exe --retry-last
 ```
 
 `SAVE_HISTORY=1` 默认启用，`HISTORY_DAYS=0` 表示不限期。设置正天数后，在下次写入历史时清理过期记录，**不清理录音**。`SAVE_AUDIO=1` 会在 `recordings` 保存录音与诊断文本，排错后请关掉。关闭开关不会删除旧文件。

@@ -31,12 +31,12 @@ if (-not $SkipModelDownload) {
 }
 
 $release = Join-Path $PSScriptRoot ("artifacts\release-" + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
-$env:KOUSCRIBE_BUILD_DIR = Join-Path $release "kouscribe"
-$env:KOUSCRIBE_BUILD_MODEL = $Model
+$env:LUOZHI_BUILD_DIR = Join-Path $release "luozhi"
+$env:LUOZHI_BUILD_MODEL = $Model
 
 & $venvPython .\setup_cxfreeze.py build_exe --silent
 if ($LASTEXITCODE -ne 0) { throw "cx_Freeze build failed" }
 
 Write-Host ""
-Write-Host "Built: $env:KOUSCRIBE_BUILD_DIR\kouscribe.exe"
+Write-Host "Built: $env:LUOZHI_BUILD_DIR\Luozhi.exe"
 Write-Host "Copy .env.example to .env next to the EXE and fill in your own API key."

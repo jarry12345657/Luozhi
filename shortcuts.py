@@ -1,6 +1,19 @@
 """Global shortcuts. Keep the synchronous Windows hook free of I/O."""
 
+import ctypes
+
 import keyboard
+
+
+def _still_down(scan_code, name):
+    """Check only previously held keys, and only when a new right Alt gesture starts."""
+    user = ctypes.windll.user32
+    # Left/right modifiers can share a scan code. Use the appropriate Windows VK.
+    vk = {"left ctrl": 0xA2, "right ctrl": 0xA3, "alt": 0xA4, "left alt": 0xA4,
+          "left windows": 0x5B, "right windows": 0x5C}.get(name)
+    if not vk:
+        vk = -scan_code if scan_code < 0 else user.MapVirtualKeyW(scan_code, 3)
+    return bool(vk and user.GetAsyncKeyState(vk) & 0x8000)
 
 
 def bindings(config):
@@ -21,7 +34,7 @@ class AltGestures:
         self.actions = actions
         self.dispatch = dispatch
         self.recording = recording
-        self.held = set()
+        self.held = {}
         # Keys suppressed on key-down must also be suppressed on key-up even
         # when the user releases Alt before the other key in the chord.
         self.consumed = set()
@@ -33,24 +46,36 @@ class AltGestures:
         )
         if key in ("alt gr", "right menu"):
             key = "right alt"
+        # Shift+1 may go down as "!" and up as "1". Match physical keys,
+        # keeping same-scan left/right modifiers and keypad keys distinct.
+        side = key if event.scan_code in (29, 56) else None
+        physical = (event.scan_code, side, getattr(event, "is_keypad", False))
         if event.event_type == keyboard.KEY_DOWN:
-            if key in self.held:
-                return key not in self.consumed
-            self.held.add(key)
-            if self.held == {"esc"} and self.recording():
-                self.consumed.add(key)
+            if physical in self.held:
+                return physical not in self.consumed
+            if key == "right alt" and self.actions and self.held:
+                # Locking Windows or changing input desktops can lose a key-up.
+                # Never dispatch an old gesture while recovering from it.
+                for old, name in tuple(self.held.items()):
+                    if not _still_down(old[0], name):
+                        del self.held[old]
+                        self.consumed.discard(old)
+                        self.pending = None
+            self.held[physical] = key
+            if key == "esc" and len(self.held) == 1 and self.recording():
+                self.consumed.add(physical)
                 self.dispatch("cancel")
-            elif "right alt" in self.held and self.actions:
-                self.pending = self.actions.get(frozenset(self.held))
-                if self.pending or self.held == {"right alt"}:
-                    self.consumed.add(key)
+            elif "right alt" in self.held.values() and self.actions:
+                self.pending = self.actions.get(frozenset(self.held.values()))
+                if self.pending or len(self.held) == 1:
+                    self.consumed.add(physical)
             elif self.pending:
                 self.pending = None
-            return key not in self.consumed
+            return physical not in self.consumed
 
-        swallowed = key in self.consumed
-        self.held.discard(key)
-        self.consumed.discard(key)
+        swallowed = physical in self.consumed
+        self.held.pop(physical, None)
+        self.consumed.discard(physical)
         if not self.held and self.pending:
             action, self.pending = self.pending, None
             self.dispatch(action)

@@ -2,13 +2,13 @@
 cd /d "%~dp0"
 echo Starting Luozhi...
 echo.
-kouscribe.exe
+Luozhi.exe
 echo.
 echo Luozhi exited with code %ERRORLEVEL%.
 echo.
-if exist kouscribe.log (
-  echo ===== kouscribe.log =====
-  type kouscribe.log
+if exist luozhi.log (
+  echo ===== luozhi.log =====
+  type luozhi.log
 )
 echo.
 pause

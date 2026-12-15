@@ -15,14 +15,14 @@
 
 | 你拿到的是 | 怎么运行 |
 | --- | --- |
-| 含 `kouscribe.exe`、`lib`、`ui` 的 Windows 分发包 | 完整解压到自己可写的文件夹，按下面的方式选配置，再双击 `kouscribe.exe`。不必安装 Python。 |
+| 含 `Luozhi.exe`、`lib`、`ui` 的 Windows 分发包 | 完整解压到自己可写的文件夹，按下面的方式选配置，再双击 `Luozhi.exe`。不必安装 Python。 |
 | GitHub 的 **Code → Download ZIP**，或者 `git clone` | 这是源码，没有 EXE、模型权重和私人密钥。先按[源码运行](#源码运行)安装依赖。 |
 
-建议使用 Windows 10/11 x64、带麦克风的电脑。先允许桌面应用访问麦克风，退出其他占用右 Alt 的听写软件。**原名 KouScribe（口述栈）**，旧的程序文件名、配置和历史位置保持不变。升级前退出旧版，备份私人文件，别用示例覆盖已有 `.env`。
+建议使用 Windows 10/11 x64、带麦克风的电脑。先允许桌面应用访问麦克风，退出其他占用右 Alt 的听写软件。升级时请先退出旧版，再将私人配置、词典和历史迁入新目录。详见[升级说明](docs/usage.md#配置与升级)。
 
 ### 选择一种配置
 
-配置与 `app.py` 或 `kouscribe.exe` 放在同一目录。下面命令在该目录的 PowerShell 中运行，**二选一**；已有 `.env` 时直接编辑。也可用资源管理器复制并改名，注意不要保存成 `.env.txt`。
+配置与 `app.py` 或 `Luozhi.exe` 放在同一目录。下面命令在该目录的 PowerShell 中运行，**二选一**；已有 `.env` 时直接编辑。也可用资源管理器复制并改名，注意不要保存成 `.env.txt`。
 
 **A. 不用密钥，先在本地试一试。** 默认使用 CPU 上的 Whisper base。没有模型时第一次使用需要联网下载；模型就绪后不需要在线语音或文字服务。默认仅做基础清理和词典替换，不提供模型问答、翻译或改写。
 
@@ -44,8 +44,8 @@ notepad .env
 以下命令使用 Python 3.10 x64，包含 pip、venv 和 Tk。已下载源码 ZIP 的用户在解压后的项目目录打开 PowerShell，跳过前两行。
 
 ```powershell
-git clone https://github.com/jarry12345657/typeless-lite.git
-cd typeless-lite
+git clone https://github.com/jarry12345657/Luozhi.git
+cd Luozhi
 py -3.10 -m venv .venv310
 .\.venv310\Scripts\python.exe -m pip install -r requirements.txt
 ```
@@ -76,5 +76,5 @@ py -3.10 -m venv .venv310
 ## 继续阅读
 
 - [日常使用、模型、快捷键、排错](docs/usage.md) · [隐私与反馈](SECURITY.md)
-- [功能与验收](https://github.com/jarry12345657/typeless-lite/blob/main/docs/requirements.md) · [开发、测试和打包](https://github.com/jarry12345657/typeless-lite/blob/main/docs/development.md)
-- [产品介绍 HTML](https://github.com/jarry12345657/typeless-lite/blob/main/docs/kouscribe-product-brief.html)：在源码目录中用浏览器打开，保留 `docs`、`ui` 的相对位置。页面中的旧版样例耗时不代表当前速度。
+- [功能与验收](https://github.com/jarry12345657/Luozhi/blob/main/docs/requirements.md) · [开发、测试和打包](https://github.com/jarry12345657/Luozhi/blob/main/docs/development.md)
+- [产品介绍 HTML](https://github.com/jarry12345657/Luozhi/blob/main/docs/luozhi-product-brief.html)：在源码目录中用浏览器打开，保留 `docs`、`ui` 的相对位置。页面中的旧版样例耗时不代表当前速度。

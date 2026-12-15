@@ -55,7 +55,7 @@ class DistributionTests(unittest.TestCase):
 
     def test_manifest_only_packages_the_chosen_model_and_public_resources(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(
-            os.environ, KOUSCRIBE_BUILD_MODEL="small"
+            os.environ, LUOZHI_BUILD_MODEL="small"
         ), patch.dict(sys.modules, {"cx_Freeze": Mock()}) as modules:
             root = Path(folder)
             script = root / "setup_cxfreeze.py"
@@ -71,6 +71,9 @@ class DistributionTests(unittest.TestCase):
                 path.parent.mkdir(exist_ok=True, parents=True)
                 path.touch()
             runpy.run_path(str(script))
+            executable = modules["cx_Freeze"].Executable.call_args.kwargs
+            self.assertEqual(executable["target_name"], "Luozhi.exe")
+            self.assertEqual(executable["icon"], "ui/luozhi.ico")
             options = modules["cx_Freeze"].setup.call_args.kwargs["options"]["build_exe"]
             files = {Path(dst).as_posix() for _, dst in options["include_files"]}
             self.assertEqual({f for f in files if f.startswith("models/")}, {
@@ -78,7 +81,9 @@ class DistributionTests(unittest.TestCase):
                 for name in ("config.json", "model.bin", "tokenizer.json", "vocabulary.txt")
             })
             self.assertTrue({"ui/Panel.qml", "ui/Bar.qml", "ui/icons/LICENSE", ".env.example",
-                             "README.md", "docs/usage.md", "SECURITY.md"}.issubset(files))
+                             "run_luozhi_debug.bat", "README.md", "docs/usage.md", "SECURITY.md"}.issubset(files))
+            debug_script = (ROOT / "run_luozhi_debug.bat").read_text(encoding="utf-8")
+            self.assertIn(executable["target_name"], debug_script)
             self.assertFalse(files.intersection({".env", "ui/.env", "ui/test.txt", "glossary.txt",
                                                  "recordings/sample.wav", "history.jsonl"}))
             (root / "models/faster-whisper-small/model.bin").unlink()

@@ -37,7 +37,7 @@ from desktop_ui import StatusOverlay
 
 SAMPLE_RATE = 16000
 CHANNELS = 1
-APP_SLUG = "kouscribe"
+APP_SLUG = APP_NAME.lower()
 MIMO_PROVIDERS = {"mimo", "xiaomi", "xiaomi_mimo"}
 _WHISPER_MODELS = {}
 _FUNASR_MODELS = {}
@@ -1237,7 +1237,7 @@ def record_once(seconds: float, config: Config, mode_override: str = "") -> None
 
 
 def create_overlay(*args):
-    if os.getenv("KOUSCRIBE_UI", "qt").lower() == "tk":
+    if os.getenv("LUOZHI_UI", "qt").lower() == "tk":
         return StatusOverlay(*args)
     from qt_ui import QtStatus
 
@@ -1420,7 +1420,7 @@ def main() -> None:
     elif args.self_test_ui:
         self_test_ui(config)
     elif args.self_test_startup:
-        if config.show_overlay and os.getenv("KOUSCRIBE_UI", "qt").lower() == "tk":
+        if config.show_overlay and os.getenv("LUOZHI_UI", "qt").lower() == "tk":
             import tkinter  # noqa: F401
         elif config.show_overlay:
             import qt_ui  # noqa: F401
@@ -1452,7 +1452,7 @@ def main() -> None:
     else:
         kernel = ctypes.windll.kernel32
         kernel.CreateMutexW.restype = ctypes.c_void_p
-        mutex = kernel.CreateMutexW(None, False, "Local\\KouScribe.Interactive")
+        mutex = kernel.CreateMutexW(None, False, f"Local\\{APP_NAME}.Interactive")
         if not mutex:
             raise ctypes.WinError()
         if kernel.GetLastError() == 183:

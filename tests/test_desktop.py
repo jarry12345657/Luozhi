@@ -26,7 +26,8 @@ class Shortcuts(unittest.TestCase):
         self.hook = shortcuts.AltGestures(combos, self.actions.append, lambda: self.recording)
 
     def key(self, name, down=True):
-        sc = {"right alt": 56, "alt": 56, "right shift": 54, "space": 57, "esc": 1}.get(name, 0)
+        sc = {"right alt": 56, "alt": 56, "right shift": 54, "left shift": 42, "space": 57,
+              "esc": 1, "!": 2, "1": 2, "a": 30, "tab": 15}.get(name, 0)
         return self.hook(SimpleNamespace(scan_code=sc, name=name, event_type="down" if down else "up"))
 
     def test_only_right_alt_and_no_repeat(self):
@@ -56,6 +57,50 @@ class Shortcuts(unittest.TestCase):
             self.key(k, False)
             self.key("right alt", False)
         self.assertEqual(self.actions, [])
+
+    def test_shifted_key_with_different_release_name_does_not_block_alt(self):
+        with patch("shortcuts._still_down") as check:
+            self.key("left shift")
+            self.key("!")
+            self.key("left shift", False)
+            self.key("1", False)
+            self.key("right alt")
+            self.key("right alt", False)
+            check.assert_not_called()
+        self.assertEqual(self.actions, ["toggle"])
+
+    def test_missing_key_up_recovers_on_the_next_gesture(self):
+        self.key("a")
+        with patch("shortcuts._still_down", return_value=False) as check:
+            for _ in range(2):
+                self.key("right alt")
+                self.key("right alt", False)
+            check.assert_called_once_with(30, "a")
+        self.assertEqual(self.actions, ["toggle", "toggle"])
+
+    def test_real_held_key_before_alt_is_not_forgotten(self):
+        with patch("shortcuts._still_down", return_value=True):
+            for key in ("a", "left shift", "alt"):
+                self.key(key)
+                self.key("right alt")
+                self.key("right alt", False)
+                self.key(key, False)
+            self.key("right shift")
+            self.key("right alt")
+            self.key("right alt", False)
+            self.key("right shift", False)
+        self.assertEqual(self.actions, ["translate"])
+
+    def test_lost_chord_release_does_not_send_an_old_edit(self):
+        self.key("right alt")
+        self.key("space")
+        self.key("right alt", False)
+        with patch("shortcuts._still_down", return_value=False):
+            self.key("right alt")
+            self.key("right alt", False)
+        self.assertEqual(self.actions, ["toggle"])
+        self.assertTrue(self.key("space"))
+        self.assertTrue(self.key("space", False))
 
     def test_cancel_only_when_recording(self):
         self.assertTrue(self.key("esc"))
