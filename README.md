@@ -4,16 +4,14 @@
 
 <p align="center">
   <strong>落纸 Luozhi · Windows 语音输入</strong><br>
-  把你说的话写进正在用的编辑器、聊天框或文档。
+  在编辑器、聊天框和文档里，开口打字。
 </p>
 
 <p align="center">
   <a href="#特色功能">特色功能</a> ·
   <a href="#界面预览">界面预览</a> ·
   <a href="#快速开始">快速开始</a> ·
-  <a href="#默认快捷键">快捷键</a> ·
-  <a href="docs/usage.md">使用手册</a> ·
-  <a href="SECURITY.md">数据与隐私</a>
+  <a href="docs/usage.md">使用手册</a>
 </p>
 
 把光标放在输入框，点一下 <kbd>右 Alt</kbd> 开始说话，再点一下结束。落纸会在录音结束后识别语音，整理文字并尝试粘贴到原窗口。**只粘贴，不按回车发送。**
