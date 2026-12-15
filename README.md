@@ -1,6 +1,6 @@
 # 落纸 Luozhi
 
-![落纸 Luozhi：言出有声，落纸成文。Speak freely. Write beautifully.](docs/luozhi-brand.png)
+[![落纸 Luozhi：言出有声，落纸成文。Speak freely. Write beautifully.](https://cdn.jsdelivr.net/gh/jarry12345657/Luozhi@6f11717302cabd47b560717c3a85aedf71596893/docs/luozhi-brand.png)](docs/luozhi-brand.png)
 
 落纸是 Windows 桌面语音输入工具。在记事本、聊天框或代码编辑器里点好光标，按一下**右 Alt** 开始说话，再按一下结束。落纸将录音转成文字，整理后尝试粘贴到原窗口。它不会替你按回车发送。
 
